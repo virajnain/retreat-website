@@ -1,0 +1,55 @@
+name = "aist-workshops"
+main = "src/index.js"
+compatibility_date = "2026-09-01"
+# account_id = "…"   # your Cloudflare account; or leave it out and wrangler uses the token's account
+
+# Static app (public/). The Worker runs first so it can gate pages behind sign-in.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "none"   # the Worker picks the HTML file; no /admin.html -> /admin redirects
+
+# Everything organizers edit (schedule, 1:1s, rooms, announcements, settings) plus the synced people.
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hub"]
+
+# Pull rosters, registrations and photos from the workshop Airtable every 10 minutes.
+[triggers]
+crons = ["*/10 * * * *"]
+
+[vars]
+AIRTABLE_BASE = "appXXXXXXXXXXXXXX"   # the workshops base (rosters, speakers, registration forms)
+CRM_BASE = "appXXXXXXXXXXXXXX"        # optional second base: headshots and bios of members who opted in
+CRM_DIRECTORY_TABLE = "tblXXXXXXXXXXXXXX"
+PUBLIC_URL = "https://workshop.example.org"
+
+# Secrets (npx wrangler secret put NAME):
+#   AIRTABLE_API_KEY   PAT that can read the workshop base and the CRM Directory
+#   COOKIE_SECRET      long random string; signs sign-in cookies and calendar links (rotating it signs everyone out)
+#   ADMIN_PASSCODE     organizers' passcode for /admin
+#   ACE_KEY            shared with the Slack bot (Ace) so it can edit schedules from Slack
+
+# A preview copy for trying code changes before they go live: its own Worker and storage, invented people, no Airtable.
+# Nothing here is secret because it never holds real data. Sign in as Grace Hopper; organizer passcode "preview".
+[env.preview]
+name = "aist-workshops-preview"
+workers_dev = true
+
+[env.preview.triggers]
+crons = []
+
+[[env.preview.durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+[env.preview.vars]
+PREVIEW = "1"
+PUBLIC_URL = "https://aist-workshops-preview.YOUR-SUBDOMAIN.workers.dev"
+COOKIE_SECRET = "preview-only-holds-invented-people"
+ADMIN_PASSCODE = "preview"

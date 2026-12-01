@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Bus check-in · AIST/MAIA Workshop</title>
+<link rel="icon" href="/img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/admin.css">
+<style>
+.bus-page { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; }
+.bus-page h1 { margin: 0; }
+.bus-page .place { margin: 2px 0 12px; color: var(--soft); }
+.bus-page .legs { display: flex; gap: 8px; margin: 0 0 14px; }
+.bus-page .other { margin-top: 22px; }
+.bus-page .other summary { cursor: pointer; font-weight: 600; }
+.bus-page .ck button { min-height: 48px; }
+</style>
+</head>
+<body>
+<div id="app" class="adm"><main class="bus-page" id="bus"><p class="boot">Loading…</p></main></div>
+<script type="module" src="/bus.js"></script>
+</body>
+</html>

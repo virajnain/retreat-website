@@ -1,5 +1,5 @@
 // node tools/localdev.mjs [port]: the real Worker (src/index.js) running in Node, with an in-memory Durable
-// Object, public/ as the static assets and the invented people from public/demo.js on all three weekends.
+// Object, public/ as the static assets and the invented people from public/demo.js on every weekend in src/config.js.
 // For trying the organizer page end to end without touching the live data. Nothing is written to disk;
 // restarting starts over. Organizer passcode: dev-pass. Attendees sign in with a demo name ("Grace Hopper").
 import { registerHooks } from 'node:module';
@@ -13,6 +13,8 @@ registerHooks({ resolve: (spec, ctx, next) => spec === 'cloudflare:workers'
 const { default: worker } = await import('../src/index.js');
 const { Hub } = await import('../src/hub.js');
 const { demoPeople } = await import('../src/demo-people.js');
+const { WIDS } = await import('../src/seed.js');
+const { DEMO } = await import('../public/demo.js');
 
 const port = +process.argv[2] || 8807;
 const PUB = new URL('../public/', import.meta.url).pathname;
@@ -25,11 +27,17 @@ const hub = new Hub({ storage }, {});
 globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
 
 const people = demoPeople();
-for (const w of ['W1', 'W2', 'W3']) await hub.putPeople(w, people, { roster: people.length, registered: people.filter(p => p._registered).length });
+for (const w of WIDS) {
+  await hub.putPeople(w, people, { roster: people.length, registered: people.filter(p => p._registered).length });
+  // The demo's venue, bus stops and info, so every page has something to show. Organizers set these on the Settings tab.
+  const { venue, bus } = DEMO.workshop;
+  await hub.apply(w, [['venue.name', venue.name], ['venue.address', venue.address], ['venue.wifi', venue.wifi], ['bus.stops', bus.stops],
+    ['info.emergency', DEMO.info.emergency], ['contacts', DEMO.workshop.contacts], ['ch.ids', DEMO.ch.ids]].map(([path, value]) => ({ op: 'settings.set', path, value })), 'Local demo');
+}
 
 const env = {
   HUB: { idFromName: () => 'hub', get: () => hub },
-  COOKIE_SECRET: 'local-dev-secret', ADMIN_PASSCODE: 'dev-pass', ACE_KEY: 'dev-ace', PUBLIC_URL: `http://localhost:${port}`,
+  COOKIE_SECRET: 'local-dev-secret', ADMIN_PASSCODE: 'dev-pass', ...(process.env.EVENT_PASSCODE ? { EVENT_PASSCODE: process.env.EVENT_PASSCODE } : {}),
   ASSETS: { async fetch(req) {
     const path = normalize(decodeURIComponent(new URL(req.url).pathname)).replace(/^(\.\.[/\\])+/, '');
     try { return new Response(await readFile(join(PUB, path)), { headers: { 'content-type': TYPES[extname(path)] || 'application/octet-stream', 'cache-control': 'no-store' } }); }
@@ -49,4 +57,4 @@ http.createServer(async (req, res) => {
     if (set.length) out['set-cookie'] = set;
     res.writeHead(r.status, out); res.end(Buffer.from(await r.arrayBuffer()));
   } catch (e) { console.error(e); res.writeHead(500); res.end(String(e)); }
-}).listen(port, () => console.log(`workshop portal (local, demo people) on http://localhost:${port}  organizer passcode: dev-pass`));
+}).listen(port, () => console.log(`retreat portal (local, demo people) on http://localhost:${port}  organizer passcode: dev-pass`));

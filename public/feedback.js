@@ -10,13 +10,13 @@ const SGD_LEADERS = {};   // e.g. { W1: { 'A–M': ['Ada Lovelace', 'Alan Turing
 const TALK_TOPICS = {};   // e.g. { W1: { 'Ada Lovelace': 'Notes on the analytical engine' } }
 // What to rate under social time. A weekend not listed here gets a single "Unstructured social time" item.
 // Speakers who aren't on that weekend's people list, so their talk isn't labelled with a record id.
-const SPEAKER_NAMES = {};   // e.g. { recXXXXXXXXXXXXXX: 'Ada Lovelace' }
-const SOCIAL_ITEMS = { W1: ['Hot tub', 'Social deduction games', 'Logic workshop'], W2: ['Hot tub', 'Social deduction games', 'Bonfire'] };
+const SPEAKER_NAMES = {};   // e.g. { 'p-0123456789ab': 'Ada Lovelace' }
+const SOCIAL_ITEMS = {};   // e.g. { W1: ['Hot tub', 'Board games', 'Bonfire'] }
 // Sessions split by last name say so in the title: "Career docs (last names A–M)".
 const rangeOf = s => (/\(last names ([A-Z])[–-]([A-Z])\)\s*$/.exec(s.title || '') || []).slice(1).join('–');
-const SCALES = [['clarity', 'How much do you agree: “During this workshop, I gained clarity on my main uncertainties, questions and disagreements about working on AI safety.”'],
+const SCALES = [['clarity', 'How much do you agree: “During this retreat, I gained clarity on my main uncertainties, questions and disagreements about working on AI safety.”'],
   ['opportunities', 'How much do you agree: “I now feel like I understand what opportunities exist to get involved in AI safety.”'],
-  ['nextSteps', 'How much do you agree: “This workshop helped me get clarity on next steps I want to take.”']];
+  ['nextSteps', 'How much do you agree: “This retreat helped me get clarity on next steps I want to take.”']];
 
 let D, KEY, S, HALVES = [];
 const fresh = sessions => ({ name: '', half: '', overall: '', recommend: null, favorite: '', least: '', conversations: '', clarity: null, opportunities: null, nextSteps: null,
@@ -63,19 +63,19 @@ function draw() {
   <form id="form" novalidate>
     <div class="fld"><label class="lbl" for="f-name">Your name</label><input type="text" id="f-name" data-key="name" autocomplete="off"><p class="hint">Optional.</p></div>
     ${HALVES.length ? `<div class="fld"><div class="scale wide" role="group" aria-label="Your last name">${HALVES.map(h => `<button type="button" data-half="${esc(h)}">Last name ${esc(h)}</button>`).join('')}</div></div>` : ''}
-    ${text('overall', 'What did you think of the workshop overall?')}
-    <div class="fld" id="q-recommend"><span class="lbl req">How likely would you be to recommend this workshop to a friend or colleague interested in AI safety?</span>${scale('recommend', 1, 10)}<div class="caps"><span>Not likely</span><span>Extremely likely</span></div></div>
+    ${text('overall', 'What did you think of the retreat overall?')}
+    <div class="fld" id="q-recommend"><span class="lbl req">How likely would you be to recommend this retreat to a friend or colleague interested in AI safety?</span>${scale('recommend', 1, 10)}<div class="caps"><span>Not likely</span><span>Extremely likely</span></div></div>
     <h2>Sessions</h2><p class="hint">How valuable did you find each one? 1 is not at all and 5 is extremely.</p>
     <div id="sess-list"></div>
     <h2>Takeaways</h2>
-    ${text('favorite', 'What was your favorite part of this workshop?')}${text('least', 'What was your least favorite part of this workshop?')}
-    ${text('conversations', 'Over the whole workshop, who are three people you’ve personally had the best conversations with or gotten the most from?')}
+    ${text('favorite', 'What was your favorite part of this retreat?')}${text('least', 'What was your least favorite part of this retreat?')}
+    ${text('conversations', 'Over the whole retreat, who are three people you’ve personally had the best conversations with or gotten the most from?')}
     ${SCALES.map(([k, q]) => `<div class="fld"><span class="lbl">${esc(q)}</span>${scale(k, 1, 10)}<div class="caps"><span>Strongly disagree</span><span>Strongly agree</span></div></div>`).join('')}
-    <div class="fld"><label class="lbl" for="f-reachOut">How many people highly involved with AI safety (professionals, organizers, grad students) do you feel comfortable reaching out to after this workshop?</label><input type="text" id="f-reachOut" data-key="reachOut" inputmode="numeric"></div>
-    <div class="fld"><span class="lbl">How much do you agree: “It was worth it for me personally to come to this workshop.”</span>${scale('worth', 1, 10)}<div class="caps"><span>Strongly disagree</span><span>Strongly agree</span></div></div>
+    <div class="fld"><label class="lbl" for="f-reachOut">How many people highly involved with AI safety (professionals, organizers, grad students) do you feel comfortable reaching out to after this retreat?</label><input type="text" id="f-reachOut" data-key="reachOut" inputmode="numeric"></div>
+    <div class="fld"><span class="lbl">How much do you agree: “It was worth it for me personally to come to this retreat.”</span>${scale('worth', 1, 10)}<div class="caps"><span>Strongly disagree</span><span>Strongly agree</span></div></div>
     <h2>In your words</h2>
-    ${text('programming', 'What programming or activities would you find valuable if AIST and MAIA organized them? How can we be helpful to you?')}
-    ${text('advice', 'If you were helping plan the next version of this workshop, what would be your advice?')}    ${text('food', 'What were your favorite snacks and meals?')}${text('other', 'Anything else you’d like to share?')}
+    ${text('programming', 'What programming or activities would you find valuable if we organized them? How can we be helpful to you?')}
+    ${text('advice', 'If you were helping plan the next version of this retreat, what would be your advice?')}    ${text('food', 'What were your favorite snacks and meals?')}${text('other', 'Anything else you’d like to share?')}
     <div class="fld" id="nudge" hidden><label class="lbl" for="f-name2">You left your name blank, which is completely fine. If you’ve changed your mind, we’d really appreciate it.</label><input type="text" id="f-name2" autocomplete="off"></div>
     <p class="errline" id="err" role="alert"></p>
     <button type="submit" class="btn solid send" id="send">Send feedback</button>
@@ -149,12 +149,12 @@ function wire() {
   });
 }
 function done() {
-  box.innerHTML = '<h1 class="big">Thank you</h1><p>Your feedback is in. We read everything, and it shapes the next workshop.</p><p><a class="btn" href="/">Back to the portal</a></p>';
+  box.innerHTML = '<h1 class="big">Thank you</h1><p>Your feedback is in. We read everything, and it shapes the next one.</p><p><a class="btn" href="/">Back to the schedule</a></p>';
   scrollTo(0, 0);
 }
 // A short link can open /feedback?w=W2, so people on more than one weekend's list get the one the link is for.
 const askedW = new URLSearchParams(location.search).get('w');
-const r = await fetch('/api/bootstrap' + (/^W\d$/.test(askedW || '') ? '?w=' + askedW : ''), { credentials: 'same-origin' });
+const r = await fetch('/api/bootstrap' + (/^W\d+$/.test(askedW || '') ? '?w=' + askedW : ''), { credentials: 'same-origin' });
 if (r.status === 401) location.href = '/signin';
 D = await r.json();
 const list = sessionList(D, 'all');

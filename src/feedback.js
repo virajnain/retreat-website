@@ -1,10 +1,9 @@
-// Feedback from /feedback, sent on to the workshops Airtable base: one row in Fall Feedback Responses and one linked row
-// per session in Fall Feedback Session Ratings. Responses wait in the Hub until Airtable accepts them, and the 10-minute
-// cron retries, so nothing is lost if Airtable or the house wifi has a bad moment.
+// Feedback from /feedback. Every response is kept in the Hub (the organizer page's Feedback download reads it) and, if
+// SHEET.feedbackTab is set, added as a row to that tab of the Google Sheet. Rows not yet in the sheet are retried by
+// the 10-minute cron, so nothing is lost if Google or the house wifi has a bad moment.
 import { clean } from './util.js';
-
-// Table ids in the workshops base. Put your own here.
-const RESPONSES = 'tblXXXXXXXXXXXXXX', RATINGS = 'tblXXXXXXXXXXXXXX';
+import { SHEET } from './config.js';
+import { appendRows } from './google.js';
 const TEXT = 8000;
 const score = (v, hi) => Number.isInteger(v) && v >= 1 && v <= hi ? v : null;
 const words = (v, max = TEXT) => String(v ?? '').slice(0, max).trim();
@@ -18,29 +17,26 @@ export function cleanFeedback(b) {
     programming: words(b.programming), advice: words(b.advice), pdoom: Number.isFinite(pdoom) && pdoom >= 0 && pdoom <= 100 ? Math.round(pdoom) : null, food: words(b.food), other: words(b.other), sessions };
 }
 
-async function create(env, table, records) {
-  const r = await fetch(`https://api.airtable.com/v0/${env.AIRTABLE_BASE}/${encodeURIComponent(table)}`, { method: 'POST',
-    headers: { Authorization: 'Bearer ' + (env.AIRTABLE_FEEDBACK_KEY || env.AIRTABLE_API_KEY), 'content-type': 'application/json' }, body: JSON.stringify({ records, typecast: true }) });
-  if (!r.ok) throw new Error(`Airtable ${r.status}: ${(await r.text()).slice(0, 200)}`);
-  return (await r.json()).records;
-}
-const compact = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== '' && v !== false));
+const COLUMNS = [['Weekend', f => f.w], ['Submitted', f => new Date(f.at).toISOString()], ['Name', f => f.name], ['Overall thoughts', f => f.overall],
+  ['Recommend (1-10)', f => f.recommend], ['Favorite part', f => f.favorite], ['Least favorite part', f => f.least], ['Best three conversations', f => f.conversations],
+  ['Clarity on uncertainties (1-10)', f => f.clarity], ['Understand opportunities (1-10)', f => f.opportunities], ['Clarity on next steps (1-10)', f => f.nextSteps],
+  ['People comfortable reaching out to', f => f.reachOut], ['Worth it (1-10)', f => f.worth], ['Programming and how we can help', f => f.programming],
+  ['Advice for next time', f => f.advice], ['Favorite snacks and meals', f => f.food], ['Anything else', f => f.other],
+  // Session ratings in one cell, a line each: "Opening session: 4/5 (highlight) – loved the icebreakers"
+  ['Session ratings', f => f.sessions.map(s => `${s.session}: ${s.na ? 'didn’t attend' : s.rating ? `${s.rating}/5` : 'no rating'}${s.star ? ' (highlight)' : ''}${s.comment ? ` – ${s.comment}` : ''}`).join('\n')]];
+export const feedbackRow = f => COLUMNS.map(([, get]) => { const v = get(f); return v == null ? '' : v; });
+export const feedbackHeading = () => COLUMNS.map(([h]) => h);
 
 export async function flushFeedback(env, hub) {
-  if (env.PREVIEW) return;
-  for (const f of await hub.pendingFeedback()) {
-    // Progress is saved after each write, so a retry carries on from there and never writes a row twice.
-    let { row, done = 0 } = f;
-    if (!row) [{ id: row }] = await create(env, RESPONSES, [{ fields: compact({ Workshop: f.w, Submitted: new Date(f.at).toISOString(), Name: f.name, 'Overall thoughts': f.overall, 'Recommend (1-10)': f.recommend,
-      'Favorite part': f.favorite, 'Least favorite part': f.least, 'Best three conversations': f.conversations, 'Clarity on uncertainties (1-10)': f.clarity, 'Understand opportunities (1-10)': f.opportunities,
-      'Clarity on next steps (1-10)': f.nextSteps, 'People comfortable reaching out to': f.reachOut, 'Worth it (1-10)': f.worth, 'Programming and how we can help': f.programming,
-      'Advice for next time': f.advice, 'p(doom) %': f.pdoom, 'Favorite snacks and meals': f.food, 'Anything else': f.other }) }]);
-    await hub.markFeedback(f.id, { row });
-    for (; done < f.sessions.length; done += 10) {
-      await create(env, RATINGS, f.sessions.slice(done, done + 10).map(s => ({ fields: compact({ Session: s.session, Workshop: f.w, Response: [row],
-        'Rating (1-5)': s.rating, Highlight: s.star, "Didn't attend": s.na, Comment: s.comment }) })));
-      await hub.markFeedback(f.id, { done: done + 10 });
-    }
-    await hub.clearFeedback(f.id);
-  }
+  if (!SHEET.id || !SHEET.feedbackTab) return;
+  const todo = (await hub.pendingFeedback()).filter(f => !f.sent);
+  if (!todo.length) return;
+  await appendRows(env, SHEET.id, SHEET.feedbackTab, feedbackHeading(), todo.map(feedbackRow));
+  for (const f of todo) await hub.markFeedback(f.id, { sent: Date.now() });
+}
+
+// Everything, for the organizer page's download (a CSV that opens in any spreadsheet).
+export function feedbackCsv(list) {
+  const cell = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  return [feedbackHeading(), ...list.map(feedbackRow)].map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }

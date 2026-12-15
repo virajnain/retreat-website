@@ -1,26 +1,27 @@
-// Every edit to a workshop (admin page, Ace in Slack) is a list of ops applied here, all-or-nothing.
-// Each op returns a one-line summary so Ace can say exactly what it changed and the log stays readable.
-import { HHMM, uid, clean, nameKey, normEmail } from './util.js';
+// Every edit to a weekend (the organizer page, the sync, the 1:1 request cron) is a list of ops applied here,
+// all-or-nothing. Each op returns a one-line summary for the change log.
+import { HHMM, uid, clean, nameKey, normEmail, zoned } from './util.js';
+import { EVENT } from './config.js';
 import { makeScore, pairKey, pairUp, placeOdd } from '../public/pairing.js';
 
 const KINDS = ['talk', 'plenary', 'sgd', 'ones', 'meal', 'break', 'free', 'travel', 'house'];
 const DAYS = ['fri', 'sat', 'sun'];
 const SETTABLE = new Set(['venue.name', 'venue.full', 'venue.address', 'venue.mapUrl', 'venue.wifi', 'venue.note',
   'bus.out', 'bus.arrive', 'bus.back', 'bus.backArrive', 'bus.stops', 'bus.note',
-  'links.chat', 'links.feedback', 'links.reimburse', 'links.conduct', 'links.photos', 'links.careers', 'links.careerDoc', 'links.register',
-  'contacts', 'ch.ids', 'careerNag', 'ch.blurb', 'info.packing', 'info.house', 'info.emergency', 'ones.includeSpeakers', 'ones.includeOrganizers', 'ones.released']);
+  'links.chat', 'links.feedback', 'links.reimburse', 'links.conduct', 'links.photos', 'links.careers', 'links.register',
+  'contacts', 'ch.ids', 'ch.blurb', 'info.packing', 'info.house', 'info.emergency', 'ones.includeSpeakers', 'ones.includeOrganizers', 'ones.released']);
 const ROLES = ['participant', 'speaker', 'organizer'];
-const bool = v => v === true || v === 1 || /^(true|yes|1)$/i.test(String(v));   // Ace sometimes sends "false" as text
-// An announcement time: ms, or an ISO time (Eastern unless it says otherwise). Later times wait until then to show.
+const bool = v => v === true || v === 1 || /^(true|yes|1)$/i.test(String(v));
+// An announcement time: ms, or an ISO time (the event's time zone unless it says otherwise). Later times wait until then to show.
 const when = v => {
   if (v == null || v === '') return Date.now();
-  const ms = typeof v === 'number' ? v : Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(v) ? v : v + '-05:00');
+  const ms = typeof v === 'number' ? v : /[zZ]|[+-]\d\d:?\d\d$/.test(v) ? Date.parse(v) : zoned(String(v).slice(0, 10), String(v).slice(11, 16) || '00:00', EVENT.timeZone);
   if (!Number.isFinite(ms)) throw new Error(`at should be a time like 2026-11-14T10:00 (got ${v})`);
   return ms;
 };
 // 1:1 requests: an attendee asks to meet someone, and each round takes requests until 30 minutes before it starts.
 const ONE_CUTOFF_MS = 30 * 60000;
-export const roundStart = (s, days) => { const d = days.find(x => x.key === s.day); return d ? Date.parse(`${d.date}T${s.start}:00-05:00`) : NaN; };   // November is all EST
+export const roundStart = (s, days) => { const d = days.find(x => x.key === s.day); return d ? zoned(d.date, s.start, EVENT.timeZone) : NaN; };
 export const roundCutoff = (s, days) => roundStart(s, days) - ONE_CUTOFF_MS;
 // Who can be in a 1:1 at all. The admin page's inOnes() applies the same rule.
 export function canOne(p, o = {}, set = {}) {
@@ -35,12 +36,12 @@ function metPairs(st) {
   for (const g of st.ones) for (const a of groupMembers(g)) for (const b of groupMembers(g)) if (a < b) met.add(pairKey(a, b));
   return met;
 }
-// "Pair everyone" on the server, for Ace: every round that hasn't started, keeping locked pairs. Same scoring as the organizers' page.
+// "Pair everyone" on the server: every round that hasn't started, keeping locked pairs. Same scoring as the organizers' page.
 function pairAll(st, people, days) {
   const over = id => (st.people || {})[id] || {}, byId = id => people.find(p => p.id === id);
   const org = p => over(p.id).org || p.org || '', role = p => over(p.id).role || p.role;
   const room = p => { const o = over(p.id).room; return String(o != null ? o : p._room ?? ''); };
-  const school = p => /harvard/i.test(org(p)) ? 'harvard' : /\bmit\b/i.test(org(p)) ? 'mit' : 'other';
+  const school = p => schoolOf(org(p));
   const wants = (a, b) => ((st.oneReqs || {})[a] || []).includes(b);
   const open = st.sessions.filter(s => s.kind === 'ones' && s.status !== 'cancelled' && !(roundStart(s, days) <= Date.now()));
   st.ones = st.ones.filter(o => o.locked || !open.some(r => r.id === o.session));
@@ -81,8 +82,8 @@ function honorRequests(st, s) {
 }
 const ID = /^[A-Za-z0-9_-]{1,40}$/;   // session ids end up in links and attributes, so keep them plain
 const isUrl = u => typeof u === 'string' && u.length <= 800 && /^https?:\/\/[^\s"'<>]+$/i.test(u);
-const LINK_LABELS = { register: 'Registration form', chat: 'Workshop group chat', feedback: 'Feedback form', reimburse: 'Reimbursement form',
-  conduct: 'Code of conduct', photos: 'Shared photo album', careers: 'Careers and next steps slides', careerDoc: 'Career doc template' };
+const LINK_LABELS = { register: 'Registration form', chat: 'Group chat', feedback: 'Feedback form', reimburse: 'Reimbursement form',
+  conduct: 'Code of conduct', photos: 'Shared photo album', careers: 'Next steps slides' };
 const PERSON_FIELDS = {
   room: v => clean(v, 60), roomNote: v => clean(v, 300), phone: v => clean(v, 40), org: v => clean(v, 120),
   role: v => { const r = String(v).toLowerCase(); if (!ROLES.includes(r)) throw new Error(`role must be ${ROLES.join(', ')}`); return r; },
@@ -90,6 +91,9 @@ const PERSON_FIELDS = {
   bus: (v, st) => { const keys = (((st.settings.bus || {}).stops) || []).map(x => x.key).concat('none'); if (!keys.includes(v)) throw new Error(`bus must be ${keys.join(', ')}`); return v; },
   away: (v, st) => { if (!Array.isArray(v)) throw new Error('away must be a list of session ids'); return v.filter(id => st.sessions.some(x => x.id === id)); },
 };
+
+// The group a person counts as for mixing schools in 1:1s: their affiliation without the year or degree.
+export const schoolOf = org => nameKey(org).replace(/\b(freshman|sophomore|junior|senior|first year|second year|third year|fourth year|undergrad\w*|grad\w* student|phd|masters?|student|alum\w*|class of \d+|\d{2,4})\b/g, '').replace(/\s+/g, ' ').trim() || 'other';
 
 const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 const fromMin = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -117,7 +121,7 @@ function sessionFields(src, base = {}) {
   return s;
 }
 
-// What each setting may hold, so a slip from Ace or a stale tab can't break the Info page for everyone.
+// What each setting may hold, so a slip or a stale tab can't break the Info page for everyone.
 function settingValue(path, v, pid) {
   const want = what => { throw new Error(`${path} should be ${what}`); };
   const url = x => { if (x == null || x === '') return ''; if (!isUrl(x)) want('a link starting with https://'); return x; };
@@ -136,19 +140,20 @@ function settingValue(path, v, pid) {
     return { name: clean(v.name, 80), pass: clean(v.pass, 80) };
   }
   if (path === 'venue.mapUrl') return url(v);
-  if (path === 'contacts' || path === 'ch.ids' || path === 'careerNag') { if (!Array.isArray(v)) want('a list of people'); return [...new Set(v.map(pid))]; }
+  if (path === 'contacts' || path === 'ch.ids') { if (!Array.isArray(v)) want('a list of people'); return [...new Set(v.map(pid))]; }
   if (path === 'info.packing') {
     if (!Array.isArray(v)) want('a list of { t, n }');
     return v.map(x => typeof x === 'string' ? { t: clean(x, 200) } : { t: clean((x || {}).t, 200), ...((x || {}).n ? { n: clean(x.n, 200) } : {}) }).filter(x => x.t);
   }
   if (path === 'info.house') { if (!Array.isArray(v)) want('a list of lines'); return v.map(x => clean(x, 400)).filter(Boolean); }
   if (path === 'info.emergency') {
-    if (!v || typeof v !== 'object') want('{ hospital, address, phone, mapUrl }');
+    if (v == null || v === '' || (typeof v === 'object' && !v.hospital)) return null;
+    if (typeof v !== 'object') want('{ hospital, address, phone, mapUrl }');
     return { hospital: clean(v.hospital, 200), address: clean(v.address, 200), phone: clean(v.phone, 40), mapUrl: url(v.mapUrl) };
   }
   if (path === 'bus.stops') {
-    if (!Array.isArray(v) || !v.length) want('a list of stops');
-    return v.map(x => { if (!x || !/^[a-z0-9-]{1,20}$/.test(x.key || '') || !x.name) want('stops like { key: "harvard", name, place, mapUrl }');
+    if (!Array.isArray(v)) want('a list of stops');
+    return v.map(x => { if (!x || !/^[a-z0-9-]{1,20}$/.test(x.key || '') || !x.name) want('stops like { key: "north", name, place, mapUrl }');
       return { key: x.key, name: clean(x.name, 60), place: clean(x.place, 120), mapUrl: url(x.mapUrl) }; });
   }
   if (v != null && typeof v !== 'string') want('text');   // venue.name/full/address/note, bus.note, ch.blurb
@@ -246,12 +251,6 @@ export function applyOps(st, ops, people = [], ctx = {}) {
         out.push(`Removed ${name(people, op.person)} from ${before - st.ones.length} pairing(s)`);
         break;
       }
-      case 'careerdoc.set': {   // an attendee's own career doc: only they and the organizers ever see it
-        const docs = st.careerDocs = st.careerDocs || {}, who = pid(op.person), url = String(op.url || '').trim();
-        if (url && !isUrl(url)) throw new Error('That doesn’t look like a link. Paste the whole thing, starting with https://');
-        if (url) docs[who] = { url, at: Date.now() }; else delete docs[who];
-        out.push(`${name(people, who)} ${url ? 'saved' : 'removed'} their career doc link`); break;
-      }
       case 'ones.pairAll': {
         const open = pairAll(st, people, ctx.days || []);
         out.push(open.length ? `Paired everyone for ${open.map(s => s.title).join(', ')}` : 'No 1:1 rounds left to pair'); break;
@@ -290,12 +289,12 @@ export function applyOps(st, ops, people = [], ctx = {}) {
         out.push(`Set ${op.path}`); break;
       }
       case 'settings.toggle': {   // tick one person on or off, so two organizers' open tabs can't undo each other's ticks
-        if (!['ch.ids', 'contacts', 'careerNag'].includes(op.path)) throw new Error('settings.toggle works on ch.ids, contacts and careerNag');
+        if (!['ch.ids', 'contacts'].includes(op.path)) throw new Error('settings.toggle works on ch.ids and contacts');
         const [a, b] = op.path.split('.'), on = op.on !== false;
         const cur = new Set((b ? (st.settings[a] || {})[b] : st.settings[a]) || []);
         if (on) cur.add(pid(op.value)); else cur.delete(op.value);
         if (b) { st.settings[a] = st.settings[a] || {}; st.settings[a][b] = [...cur]; } else st.settings[a] = [...cur];
-        out.push(`${on ? 'Added' : 'Removed'} ${name(people, op.value)} ${on ? 'to' : 'from'} ${a === 'ch' ? 'community health' : a === 'careerNag' ? 'the career doc reminder list' : 'the on-site contacts'}`); break;
+        out.push(`${on ? 'Added' : 'Removed'} ${name(people, op.value)} ${on ? 'to' : 'from'} ${a === 'ch' ? 'community health' : 'the on-site contacts'}`); break;
       }
       case 'person.set': {
         const cur = st.people[pid(op.person)] || {};
@@ -351,13 +350,8 @@ export function applyOps(st, ops, people = [], ctx = {}) {
         out.push(`${name(people, op.person)} ${op.topic ? 'picked a topic' : 'cleared their pick'} for ${s.title}`); break;
       }
       case 'draft': st.draft = bool(op.value); out.push(st.draft ? 'Marked the schedule as a draft' : 'Published the schedule (changes now show as moved)'); break;
-      case 'checkin': {
-        const leg = op.leg === 'back' ? 'back' : 'out'; st.checkin = st.checkin || {}; st.checkin[leg] = st.checkin[leg] || {};
-        if (op.on) st.checkin[leg][pid(op.person)] = Date.now(); else delete st.checkin[leg][op.person];
-        out.push(`${op.on ? 'Checked in' : 'Unchecked'} ${name(people, op.person)} (${leg})`); break;
-      }
-      // Someone who dropped out. The sync keeps registrations from people who aren't on the roster, so it
-      // checks this list and leaves them off; the Airtable sync adds people here when they leave the roster.
+      // Someone who dropped out. The sync checks this list and leaves them off, even if they registered;
+      // with a roster tab, the sync adds people here when they leave the roster.
       case 'person.drop': {   // { person } from this weekend's list, or { name, emails } from the sync
         const p = op.person ? people.find(x => x.id === pid(op.person)) : { name: clean(op.name, 120), _emails: op.emails || [] };
         const key = nameKey(p.name); if (!key) throw new Error('missing name');

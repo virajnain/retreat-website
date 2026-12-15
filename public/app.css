@@ -1,5 +1,5 @@
-/* The AIST look (aisafetyteam.org), for the workshop portal: cream painted paper, two teals, Barlow Condensed over
-   Libre Franklin, painted strips where other sites draw rules, and straight edges everywhere. */
+/* The look of the AIST portal this template comes from: cream painted paper, two teals, Barlow Condensed over
+   Libre Franklin, painted strips where other sites draw rules, and straight edges everywhere. Colours are in :root. */
 @font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap; src: url(/fonts/barlow-condensed-600.woff2) format("woff2"); }
 @font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap; src: url(/fonts/barlow-condensed-700.woff2) format("woff2"); }
 @font-face { font-family: "Libre Franklin"; font-weight: 400 700; font-display: swap; src: url(/fonts/libre-franklin.woff2) format("woff2"); }
@@ -164,19 +164,6 @@ a.card:hover .card-title, .choice-opt:hover .card-title { color: var(--accent-in
 @media (prefers-reduced-motion: reduce) { .sheet-in { animation: none; } .btn, .btn.solid { transition: none; } }
 .x { position: absolute; top: 12px; right: 10px; width: 40px; height: 40px; border: 0; background: none; font-size: 30px; line-height: 1; color: var(--soft); cursor: pointer; }
 .x:hover { color: var(--ink); }
-/* the career doc reminder: the sheet, but always a big centered card (phones too), with a clear close button */
-.nag .sheet-in { left: 50%; top: 50%; bottom: auto; right: auto; width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); transform: translate(-50%, -50%);
-  padding: 34px clamp(20px, 5vw, 36px) 26px; animation: fade .18s ease-out; }
-.nag .sheet-title { font-size: 38px; }
-.nag .x { top: 10px; right: 8px; width: 48px; height: 48px; font-size: 36px; color: var(--ink); }
-.nag-lede { font-size: 17px; margin: 0 0 4px; }
-.nag-steps { margin: 12px 0 4px; padding-left: 1.4em; font-size: 16.5px; }
-.nag-steps li { margin: 8px 0; padding-left: 4px; }
-.nag-btn { display: block; margin: 12px 0 6px; }
-.nag-msg { margin: 8px 0 0; color: var(--now); font-weight: 600; }
-.nag-msg:empty { display: none; }
-.nag-later { margin: 14px 0 0; }
-@media (prefers-reduced-motion: reduce) { .nag .sheet-in { animation: none; } }
 .sheet-when { font-size: 15.5px; color: var(--soft); margin: 0 0 6px; }
 .sheet-title { font: 700 34px/1.02 var(--display); color: var(--accent); margin: 0 36px 10px 0; text-wrap: balance; }
 .sheet-place { font-weight: 600; margin: 4px 0; }
@@ -367,8 +354,3 @@ a.card:hover .card-title, .choice-opt:hover .card-title { color: var(--accent-in
   .cal-body { --off: var(--off-m); --len: var(--len-m); }
   .cal-hrs { display: block; position: absolute; inset: 0 auto 0 0; width: var(--gut); }
 }
-.up-img { display: block; max-width: 100%; height: auto; margin: 10px 0; }
-.career-form { margin: 14px 0 0; }
-.career-form > div { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 6px; }
-.career-form input { flex: 1 1 220px; min-width: 0; padding: 10px 12px; background: var(--card); border: 1px solid var(--rule-strong); border-radius: 0; }
-.career-form .soft { margin: 8px 0 0; font-size: 14px; }

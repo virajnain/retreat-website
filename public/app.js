@@ -1,15 +1,23 @@
-// The AIST/MAIA workshop portal: one page, five hash routes (now, schedule, people, info, me).
+// The retreat portal: one page, five hash routes (now, schedule, people, info, me).
 // Data comes from /api/bootstrap (or demo.js with ?demo=1) and is kept in localStorage so the schedule
 // still opens with no signal at the house. Polls /api/v once a minute while the page is open.
 
 const qs = new URLSearchParams(location.search);
 const CFG = window.WS_CONFIG || {};
 const DEMO_MODE = qs.has('demo') || !!CFG.demo;
-const ART = { phone: 'img/lodge.webp', wide: 'img/lodge-wide.webp' };
+const ART = { phone: 'img/hero.webp', wide: 'img/hero-wide.webp' };
+const EVENT_NAME = (window.EVENT && window.EVENT.name) || 'Retreat';
 
-// ?t=2026-11-14T11:20 freezes the clock (Eastern time unless an offset is given) to preview any moment.
-const parseT = t => { if (!t) return null; const ms = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(t) ? t : t + '-05:00'); return Number.isFinite(ms) ? ms : null; };
-let FROZEN = parseT(qs.get('t') || CFG.t);
+// ?t=2027-04-10T11:20 freezes the clock (in the event's time zone unless an offset is given) to preview any moment.
+// It is read once the schedule has loaded, since the time zone comes with it.
+const parseT = t => {
+  if (!t) return null;
+  if (/[zZ]|[+-]\d\d:?\d\d$/.test(t)) { const ms = Date.parse(t); return Number.isFinite(ms) ? ms : null; }
+  const m = /^(\d{4}-\d\d-\d\d)T(\d\d:\d\d)/.exec(t); if (!m) return null;
+  const [y, mo, d] = m[1].split('-').map(Number), [h, mi] = m[2].split(':').map(Number);
+  return Date.UTC(y, mo - 1, d, h, mi) - tzOffMin(m[1]) * 60000;
+};
+let FROZEN = null;
 
 let D = null;          // bootstrap payload
 let skew = 0;          // server clock minus ours
@@ -81,8 +89,8 @@ const shortDate = date => { const [, m, d] = date.split('-').map(Number); return
 /* ---------------- data helpers ---------------- */
 
 const byId = id => D.people.find(p => p.id === id);
-// Speakers can be guests typed in by name; an Airtable id with nobody behind it (someone hidden) shows as nothing.
-const nameOf = id => { const p = byId(id); return p ? p.name : /^rec[A-Za-z0-9]{14}$/.test(id || '') ? '' : id; };
+// Speakers can be guests typed in by name; a person id with nobody behind it (someone hidden) shows as nothing.
+const nameOf = id => { const p = byId(id); return p ? p.name : /^p-[0-9a-f]{12}$/.test(id || '') ? '' : id; };
 // a cancelled session just isn't on the schedule; organizers still see it on /admin
 const sessById = id => D.sessions.find(s => s.id === id && live(s));
 const sorted = () => D.sessions.filter(live).sort((a, b) => startOf(a) - startOf(b) || (a.group || '').localeCompare(b.group || ''));
@@ -139,7 +147,7 @@ function face(p, size = 'm') {
 const roleLabel = p => p.role === 'speaker' ? 'Speaker' : p.role === 'organizer' ? (p.ch ? 'Organizer, community health' : 'Organizer') : '';
 const linkify = t => esc(t).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u.replace(/^https?:\/\//, '')}</a>`);
 // Session descriptions: links, **bold**, and line breaks (kept by white-space: pre-line on .sheet-text).
-const richText = t => linkify(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/!\[([^\]]*)\]\((\/file\/[a-f0-9]{32})\)/g, '<img class="up-img" src="$2" alt="$1" loading="lazy">');
+const richText = t => linkify(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
 
 /* ---------------- shell ---------------- */
 
@@ -153,10 +161,10 @@ function route() {
 function shell() {
   const w = D.workshop, me = D.viewer ? byId(D.viewer.id) : null;
   const contacts = (w.contacts || []).map(byId).filter(Boolean);
-  document.title = `${w.label} · AIST/MAIA Workshop`;
+  document.title = `${w.label} · ${EVENT_NAME}`;
   $('#app').innerHTML = `
     <header class="top">
-      <a class="brand" href="#now"><span class="brand-main">AIST/MAIA Workshop</span><span class="brand-sub">${esc(w.venue.name)}, ${esc(w.short || w.dates)}</span></a>
+      <a class="brand" href="#now"><span class="brand-main">${esc(EVENT_NAME)}</span><span class="brand-sub">${[w.venue.name, w.short || w.dates].filter(Boolean).map(esc).join(', ')}</span></a>
       <nav class="tabs" aria-label="Sections">${[['now', 'Now'], ['schedule', 'Schedule'], ['people', 'People'], ['info', 'Info']].map(([v, l]) => `<a href="#${v}" data-tab="${v}">${l}</a>`).join('')}</nav>
       <a class="me-btn" href="#me" data-tab="me" aria-label="Your weekend">${me ? face(me, 's') : '<span class="face s"></span>'}</a>
     </header>
@@ -164,12 +172,8 @@ function shell() {
     <main id="view" tabindex="-1"></main>
     <footer class="foot"><p>Questions during the weekend: ${contacts.length ? list(contacts.map(p => `<a href="#people/${esc(p.id)}">${esc(first(p.name))}</a>`)) : 'ask any organizer'}.</p></footer>
     <dialog id="sheet" class="sheet"><div class="sheet-in" id="sheetIn"></div></dialog>
-    <dialog id="nag" class="sheet nag" aria-labelledby="nagTitle"><div class="sheet-in" id="nagIn"></div></dialog>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>`;
   headHeight();
-  // Esc, the X, "Remind me later" and a tap outside all close it, and any of those snoozes it until the next visit.
-  $('#nag').addEventListener('click', e => { if (e.target.id === 'nag' || e.target.closest('[data-nag-close]')) closeNag(); });
-  $('#nag').addEventListener('close', nagLater);
   $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
   $('#sheet').addEventListener('close', () => { if (/^#(s|p)\//.test(location.hash)) history.replaceState(null, '', '#' + (lastView || 'now')); });
 }
@@ -263,19 +267,24 @@ function houseLines() {
     room && `<li><b>Your room:</b> <a href="#info/room">${esc(room.name)}</a>${mates.length ? `, with ${esc(list(mates))}` : ''}</li>`,
     w.venue.wifi && `<li><b>Wi-Fi:</b> ${esc(w.venue.wifi.name)}${w.venue.wifi.pass ? `, password ${esc(w.venue.wifi.pass)}` : ''}</li>`,
     ch.length && `<li><b>Community health:</b> ${list(ch.map(p => `<a href="#people/${esc(p.id)}">${esc(first(p.name))}</a>`))}</li>`,
-    `<li><b>Address:</b> ${ext(w.venue.mapUrl, esc(w.venue.address))}</li>`,
+    w.venue.address && `<li><b>Address:</b> ${place(w.venue)}</li>`,
   ].filter(Boolean);
   return `<section class="strip"><ul class="house-lines">${lines.join('')}</ul></section>`;
 }
+// The venue's address, linked to its map when there is one.
+const place = v => v.mapUrl ? ext(v.mapUrl, esc(v.address || v.name)) : esc(v.address || v.name);
+const hasBus = () => !!((D.workshop.bus || {}).stops || []).length;
 function beforeBlock() {
-  const w = D.workshop, stop = myStop(), L = w.links || {};
+  const w = D.workshop, stop = myStop(), L = w.links || {}, first = sorted().filter(live)[0];
   const done = store.get('ws_pack', {}), packN = (D.info.packing || []).length, packDone = Object.values(done).filter(Boolean).length;
-  return `<section class="before">
-    <h1 class="big">The bus leaves ${until(abs(w.days[0].key, w.bus.out))}</h1>
-    <p class="lede">${esc(dayInfo(w.days[0].key).name)} at ${hm(w.bus.out)} from ${stop ? `${esc(stop.place)} (${esc(stop.name)})` : 'Harvard and MIT'}. Please arrive 15 minutes early!</p>
+  const head = hasBus() ? `<h1 class="big">The bus leaves ${until(abs(w.days[0].key, w.bus.out))}</h1>
+    <p class="lede">${esc(dayInfo(w.days[0].key).name)} at ${hm(w.bus.out)} from ${stop ? `${esc(stop.place)} (${esc(stop.name)})` : list(w.bus.stops.map(x => esc(x.name)))}. Please arrive 15 minutes early!</p>`
+    : `<h1 class="big">${esc(EVENT_NAME)} starts ${first ? until(startOf(first)) : 'soon'}</h1>
+    <p class="lede">${first ? `${esc(dayInfo(first.day).name)} at ${hm(first.start)}` : esc(w.dates)}${w.venue.address ? `, ${place(w.venue)}` : ''}.</p>`;
+  return `<section class="before">${head}
     <ul class="checklist">
-      ${D.me && !D.me.registered && L.register ? `<li class="todo">${ext(L.register.url, 'Fill in the registration form')} <span class="count">photo, bus, food</span></li>` : ''}
-      <li><a href="#info/bus">${stop ? `Your bus: ${esc(stop.name)}, ${esc(stop.place)}` : 'Bus stops and times'}</a></li>
+      ${D.me && !D.me.registered && L.register ? `<li class="todo">${ext(L.register.url, 'Fill in the registration form')} <span class="count">photo, travel, food</span></li>` : ''}
+      <li><a href="#info/bus">${stop ? `Your bus: ${esc(stop.name)}, ${esc(stop.place)}` : hasBus() ? 'Bus stops and times' : 'Getting there'}</a></li>
       <li><a href="#info/packing">Packing list</a> <span class="count">${packDone ? `${packDone} of ${packN} packed` : `${packN} things`}</span></li>
       <li><a href="#info/room">${D.me && D.me.room ? `Your room: ${esc(D.me.room.name)}` : 'Rooms go up the week before'}</a></li>
       <li><a href="#people">See who’s coming</a> <span class="count">${D.people.length} people</span></li>
@@ -286,8 +295,7 @@ function afterBlock() {
   const items = [
     L.feedback && `<li>${ext(L.feedback.url, 'Feedback form')} <span class="count">5 min</span></li>`,
     L.reimburse && `<li>${ext(L.reimburse.url, 'Reimbursements')} <span class="count">within 30 days</span></li>`,
-    L.careers && `<li>${ext(L.careers.url, 'Careers and next steps slides')}</li>`,
-    L.careerDoc && `<li>${ext(L.careerDoc.url, 'Career doc template')}</li>`,
+    L.careers && `<li>${ext(L.careers.url, esc(L.careers.label))}</li>`,
     L.photos && `<li>${ext(L.photos.url, 'Photos from the weekend')}</li>`,
   ].filter(Boolean);
   return `<section class="after-block"><h1 class="big">Thanks for coming</h1>${items.length ? `<ul class="checklist" style="margin-top:22px">${items.join('')}</ul>` : ''}</section>`;
@@ -426,49 +434,6 @@ function splitNote(s, others) {
   if (fit === false) return `<p class="hl">This one is for last names ${esc(nameRange(s))}.${mine ? ` You’re at <a href="#s/${esc(mine.id)}">${esc(mine.title)}</a>.` : ''}</p>`;
   return '';
 }
-// The career doc: everyone copies the template, then pastes their own copy's sharing link so organizers can open it.
-const hasCareerDocs = () => D.sessions.some(s => /career doc/i.test(s.title) && live(s));
-const careerTplBtn = () => { const tpl = (D.workshop.links || {}).careerDoc; return tpl ? ext(tpl.url, 'Open the career doc').replace('<a ', '<a class="btn solid" ') : ''; };
-// The form attendees paste their link into. The session sheet and the reminder pop-up share it (and its submit handler).
-function careerForm(id = 'careerUrl', note = true) {
-  const mine = (D.me && D.me.careerDoc) || '';
-  return `<form class="career-form" data-careerform><label for="${id}"><b>Your doc’s sharing link</b></label>
-      <div><input id="${id}" name="url" type="url" inputmode="url" autocomplete="off" placeholder="https://docs.google.com/document/d/…" value="${esc(mine)}"><button type="submit" class="btn">${mine ? 'Update' : 'Save'}</button></div>
-      <p class="soft">${note ? 'In your copy, click Share and set it to “Anyone with the link can comment,” then paste the link here. ' : ''}Only the organizers can see it.</p></form>`;
-}
-function careerBlock() {
-  const tpl = careerTplBtn(), self = D.me && D.viewer.id && !qs.get('as');
-  return `${tpl ? `<p class="sheet-actions">${tpl}</p><p class="soft">Make your own copy, then fill it in.</p>` : ''}
-    ${self ? careerForm() : ''}`;
-}
-
-// The career doc reminder: a big pop-up for the people the organizers listed (settings.careerNag) until they save a link.
-// Closing it hides it for this visit; it comes back the next time they open the portal.
-const nagKey = () => 'ws_nag_' + D.workshop.id;
-const nagDue = () => !DEMO_MODE && !qs.get('as') && !!(D.me && D.viewer.id && D.me.careerNag && !D.me.careerDoc);
-function nagLater() { try { sessionStorage.setItem(nagKey(), '1'); } catch {} }
-function nagSnoozed() { try { return sessionStorage.getItem(nagKey()) === '1'; } catch { return false; } }
-function closeNag() { const d = $('#nag'); if (d && d.open) d.close(); }
-function maybeNag() {
-  const d = $('#nag'); if (!d) return;
-  if (!nagDue()) { closeNag(); return; }
-  if (d.open || nagSnoozed()) return;
-  const tpl = careerTplBtn();
-  $('#nagIn').innerHTML = `<button class="x" type="button" aria-label="Close" data-nag-close>×</button>
-    <h2 class="sheet-title" id="nagTitle">Share your career doc</h2>
-    <p class="nag-lede">The organizers don’t have your career doc yet. It takes a minute:</p>
-    <ol class="nag-steps">
-      <li>Open the career doc template and make your own copy (File → Make a copy).${tpl ? `<span class="nag-btn">${tpl}</span>` : ''}</li>
-      <li>Fill it in.</li>
-      <li>In your copy, click Share and set General access to “Anyone with the link can comment.”</li>
-      <li>Copy the link and paste it below, then tap Save.</li>
-    </ol>
-    ${careerForm('nagUrl', false)}
-    <p class="nag-msg" id="nagMsg" role="alert"></p>
-    <p class="nag-later"><button class="btn" type="button" data-nag-close>Remind me later</button></p>`;
-  try { d.showModal(); } catch { d.setAttribute('open', ''); }
-  $('#nagIn').scrollTop = 0;
-}
 function openSession(id) {
   const s = sessById(id); if (!s) return;
   const one = oneFor(s.id), p1 = one && byId(one.with);
@@ -480,7 +445,6 @@ function openSession(id) {
     ${splitNote(s, par)}
     ${s.required ? '<p>Everyone should come to this one.</p>' : ''}
     ${s.text ? `<p class="sheet-text">${richText(s.text)}</p>` : ''}
-    ${/career doc/i.test(s.title) ? careerBlock() : ''}
     ${p1 ? `<div class="sheet-one"><h3 class="h-small">Your 1:1</h3><a class="person-row" href="#people/${esc(p1.id)}">${face(p1, 'l')}<span><b>${esc(p1.name)}</b>
       ${p1.org ? `<br><span class="soft">${esc(p1.org)}</span>` : ''}<br>${esc(one.spot ? `Meet at ${one.spot}` : 'Pick a spot together')}
       ${p1.ask ? `<br><span class="soft">Ask about: ${esc(p1.ask)}</span>` : ''}</span></a></div>` : ''}
@@ -553,14 +517,20 @@ function peopleList() {
   return D.people.filter(p => {
     if (pFilter === 'speakers' && p.role !== 'speaker') return false;
     if (pFilter === 'organizers' && p.role !== 'organizer') return false;
-    if (pFilter === 'harvard' && !/harvard/i.test(p.org || '')) return false;
-    if (pFilter === 'mit' && !/\bmit\b/i.test(p.org || '')) return false;
-    if (pFilter === 'other' && (/harvard|\bmit\b/i.test(p.org || '') || p.role !== 'participant')) return false;
+    if (pFilter.startsWith('org:') && schoolOf(p.org) !== pFilter.slice(4)) return false;
     return !q || [p.name, p.org, p.ask, p.bio, p.help].some(x => String(x || '').toLowerCase().includes(q));
   }).sort((a, b) => (order[a.role] - order[b.role]) || a.name.localeCompare(b.name));
 }
+// The group someone counts as for the school filters: their affiliation without the year or degree (src/ops.js has the same rule).
+const schoolOf = org => String(org || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z\s]/g, ' ')
+  .replace(/\b(freshman|sophomore|junior|senior|first year|second year|third year|fourth year|undergrad\w*|grad\w* student|phd|masters?|student|alum\w*|class of)\b/g, '').replace(/\s+/g, ' ').trim();
+// "mit" → "MIT", "lakeside university" → "Lakeside University"
+const schoolLabel = k => k.length <= 4 ? k.toUpperCase() : k.replace(/\b\w/g, c => c.toUpperCase());
 function viewPeople() {
-  const F = [['all', 'Everyone'], ['speakers', 'Speakers'], ['organizers', 'Organizers'], ['harvard', 'Harvard'], ['mit', 'MIT'], ['other', 'Other schools']];
+  // A chip for each school with at least three participants, biggest first, so the filters fit whoever is coming.
+  const n = {}; D.people.filter(p => p.role === 'participant').forEach(p => { const k = schoolOf(p.org); if (k) n[k] = (n[k] || 0) + 1; });
+  const schools = Object.entries(n).filter(([, c]) => c >= 3).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k]) => [`org:${k}`, schoolLabel(k)]);
+  const F = [['all', 'Everyone'], ['speakers', 'Speakers'], ['organizers', 'Organizers'], ...schools];
   return `<header class="page-head"><h1 class="big">People</h1><p class="lede">${D.people.length} people are coming.</p></header>
     <div class="people-tools"><input class="search" id="pq" type="search" placeholder="Search by name, school or topic" value="${esc(pQuery)}" autocomplete="off" aria-label="Search people">
       <div class="chips" role="group" aria-label="Show">${F.map(([k, l]) => `<button type="button" class="chip" data-pf="${k}" aria-pressed="${pFilter === k}">${l}</button>`).join('')}</div></div>
@@ -589,14 +559,16 @@ function viewInfo() {
   const w = D.workshop, stop = myStop(), L = w.links || {}, me = D.me || {};
   const ch = ((D.ch && D.ch.ids) || []).map(byId).filter(Boolean);
   const done = store.get('ws_pack', {}), e = D.info.emergency;
-  const toc = [['bus', 'Getting there'], ['room', 'Your room'], ['packing', 'Packing list'], ['health', 'Community health'], ['house', 'The house'], ...(hasCareerDocs() ? [['career', 'Career doc']] : []), ['after', 'After']];
+  const toc = [['bus', 'Getting there'], ['room', 'Your room'], ['packing', 'Packing list'], ['health', 'Community health'], ['house', 'The house'], ['after', 'After']];
   const tel = n => esc(String(n).replace(/[^\d+]/g, ''));
   return `<header class="page-head"><h1 class="big">Info</h1><nav class="toc chips">${toc.map(([k, l]) => `<a class="chip" href="#info/${k}">${l}</a>`).join('')}</nav></header>
   <section class="info-sec strip" id="sec-bus"><h2 class="h-sec">Getting there</h2>
-    <p>The buses leave at ${hm(w.bus.out)} on ${esc(dayInfo(w.days[0].key).name)}, one from each campus. Please arrive 15 minutes early!</p>
-    <ul class="stops">${w.bus.stops.map(st => `<li><b>${esc(st.name)}:</b> ${ext(st.mapUrl, esc(st.place))}${stop && stop.key === st.key ? ' <span class="yours">(your stop)</span>' : ''}</li>`).join('')}</ul>
-    <p>You get to ${esc(w.venue.name)} around ${hm(w.bus.arrive)}. On ${esc(dayInfo(w.days[2].key).name)} the buses leave at ${hm(w.bus.back)} and get back to Cambridge around ${hm(w.bus.backArrive)}.</p>
-    <p class="soft">Driving yourself? The address is ${ext(w.venue.mapUrl, esc(w.venue.address))}. Tell an organizer so nobody waits for you.</p></section>
+    ${hasBus() ? `<p>The ${w.bus.stops.length > 1 ? 'buses leave' : 'bus leaves'} at ${hm(w.bus.out)} on ${esc(dayInfo(w.days[0].key).name)}. Please arrive 15 minutes early!</p>
+    <ul class="stops">${w.bus.stops.map(st => `<li><b>${esc(st.name)}:</b> ${st.mapUrl ? ext(st.mapUrl, esc(st.place || st.name)) : esc(st.place)}${stop && stop.key === st.key ? ' <span class="yours">(your stop)</span>' : ''}</li>`).join('')}</ul>
+    <p>You get to ${esc(w.venue.name)} around ${hm(w.bus.arrive)}.${w.bus.back ? ` On ${esc(dayInfo(w.days[2].key).name)} the ${w.bus.stops.length > 1 ? 'buses leave' : 'bus leaves'} at ${hm(w.bus.back)}${w.bus.backArrive ? ` and ${w.bus.stops.length > 1 ? 'get' : 'gets'} back around ${hm(w.bus.backArrive)}` : ''}.` : ''}</p>` : ''}
+    ${w.bus.note ? `<p>${linkify(w.bus.note)}</p>` : ''}
+    ${w.venue.address ? `<p${hasBus() ? ' class="soft"' : ''}>${hasBus() ? 'Driving yourself? The address is' : 'The address is'} ${place(w.venue)}.${hasBus() ? ' Tell an organizer so nobody waits for you.' : ''}</p>` : ''}
+    ${!hasBus() && !w.bus.note && !w.venue.address ? '<p class="soft">Travel details go up here before the weekend.</p>' : ''}</section>
   <section class="info-sec strip" id="sec-room"><h2 class="h-sec">Your room</h2>
     ${me.room ? `<p class="big-fact">${esc(me.room.name)}</p>${me.room.note ? `<p>${esc(me.room.note)}</p>` : ''}
       ${(me.room.mates || []).length ? `<p>You’re sharing with:</p><ul class="mates">${me.room.mates.map(byId).filter(Boolean).map(p => `<li><a href="#people/${esc(p.id)}">${face(p, 'm')}<span>${esc(p.name)}</span></a></li>`).join('')}</ul>` : '<p>You have this room to yourself.</p>'}`
@@ -615,12 +587,11 @@ function viewInfo() {
   <section class="info-sec strip" id="sec-house"><h2 class="h-sec">The house</h2>
     <ul class="house">
       ${w.venue.wifi ? `<li>Wi-Fi: ${esc(w.venue.wifi.name)}${w.venue.wifi.pass ? `, password ${esc(w.venue.wifi.pass)}` : ''}</li>` : ''}
-      <li>${ext(w.venue.mapUrl, esc(w.venue.address))}</li>
+      ${w.venue.address ? `<li>${place(w.venue)}</li>` : ''}
       ${(D.info.house || []).map(t => `<li>${esc(t)}</li>`).join('')}
       ${L.chat ? `<li>${ext(L.chat.url, esc(L.chat.label))}</li>` : ''}</ul></section>
-  ${hasCareerDocs() ? `<section class="info-sec strip" id="sec-career"><h2 class="h-sec">Career doc</h2>${careerBlock()}</section>` : ''}
-  ${['feedback', 'reimburse', 'careers', 'careerDoc', 'photos'].some(k => L[k]) ? `<section class="info-sec strip" id="sec-after"><h2 class="h-sec">After the weekend</h2><ul class="links">
-    ${['feedback', 'reimburse', 'careers', 'careerDoc', 'photos'].filter(k => L[k]).map(k => `<li>${ext(L[k].url, esc(L[k].label))}${k === 'reimburse' ? ' <span class="soft">(within 30 days)</span>' : ''}</li>`).join('')}</ul></section>` : ''}`;
+  ${['feedback', 'reimburse', 'careers', 'photos'].some(k => L[k]) ? `<section class="info-sec strip" id="sec-after"><h2 class="h-sec">After the weekend</h2><ul class="links">
+    ${['feedback', 'reimburse', 'careers', 'photos'].filter(k => L[k]).map(k => `<li>${ext(L[k].url, esc(L[k].label))}${k === 'reimburse' ? ' <span class="soft">(within 30 days)</span>' : ''}</li>`).join('')}</ul></section>` : ''}`;
 }
 
 /* ---------------- me ---------------- */
@@ -628,7 +599,7 @@ function viewInfo() {
 function viewMe() {
   const p = D.viewer && byId(D.viewer.id), me = D.me || {}, stop = myStop(), items = myItems();
   const lines = [
-    `<li><b>Bus:</b> ${stop ? `${esc(stop.name)}, ${esc(dayInfo(D.workshop.days[0].key).name)} at ${hm(D.workshop.bus.out)}` : 'not on file yet'}</li>`,
+    hasBus() ? `<li><b>Bus:</b> ${stop ? `${esc(stop.name)}, ${esc(dayInfo(D.workshop.days[0].key).name)} at ${hm(D.workshop.bus.out)}` : me.bus === 'none' ? 'not riding' : 'not on file yet'}</li>` : '',
     `<li><b>Room:</b> ${me.room ? `<a href="#info/room">${esc(me.room.name)}</a>` : 'not posted yet'}</li>`,
     me.diet ? `<li><b>Food:</b> ${esc(me.diet)}</li>` : '',
   ].join('');
@@ -650,9 +621,9 @@ function viewMe() {
 function icsHref(s) {
   const fmt = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const one = oneFor(s.id), title = one && one.with ? `1:1 with ${nameOf(one.with)}` : s.title;
-  const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//AIST MAIA//Workshop//EN', 'BEGIN:VEVENT', `UID:${s.id}@workshop.aist.now`,
+  const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Retreat portal//EN', 'BEGIN:VEVENT', `UID:${s.id}@retreat-portal`,
     `DTSTAMP:${fmt(Date.now())}`, `DTSTART:${fmt(startOf(s))}`, `DTEND:${fmt(Math.max(endOf(s), startOf(s) + 15 * 60000))}`,
-    `SUMMARY:${title.replace(/[,;]/g, '\\$&')}`, `LOCATION:${(one && one.spot || s.place || D.workshop.venue.name).replace(/[,;]/g, '\\$&')}`,
+    `SUMMARY:${title.replace(/[,;]/g, '\\$&')}`, `LOCATION:${(one && one.spot || s.place || D.workshop.venue.name || '').replace(/[,;]/g, '\\$&')}`,
     'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
   return 'data:text/calendar;charset=utf-8,' + encodeURIComponent(body);
 }
@@ -695,24 +666,6 @@ document.addEventListener('change', e => {
   if (t.dataset && t.dataset.pack != null) { const d = store.get('ws_pack', {}); d[t.dataset.pack] = t.checked; store.set('ws_pack', d); }
 });
 document.addEventListener('submit', async e => {
-  if (e.target.matches('[data-careerform]')) {
-    e.preventDefault();
-    const f = e.target, btn = f.querySelector('button'), url = f.url.value.trim();
-    // The toast sits under an open pop-up, so a problem saving from the pop-up is also written inside it.
-    const fail = msg => { toast(msg); if (f.closest('#nag')) $('#nagMsg').textContent = msg; };
-    if (DEMO_MODE) return toast('Saved. (This is the demo, so it went nowhere.)');
-    btn.disabled = true; if (f.closest('#nag')) $('#nagMsg').textContent = '';
-    try {
-      const r = await fetch('/api/career-doc', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ url, w: D.workshop.id }) });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) return fail(d.error || 'That didn’t save. Try again when you have signal.');
-      D.me.careerDoc = url; btn.textContent = url ? 'Update' : 'Save';
-      if (!qs.get('as')) store.set('ws_cache', { at: Date.now(), data: D });
-      if (url) closeNag();   // shared: the reminder is done, here and (since the server knows) on every device
-      toast(url ? 'Saved. The organizers can see your doc now.' : 'Removed.');
-    } catch { fail('That didn’t save. Try again when you have signal.'); } finally { btn.disabled = false; }
-    return;
-  }
   if (e.target.id !== 'reportForm') return;
   e.preventDefault();
   const f = e.target, btn = f.querySelector('button');
@@ -769,11 +722,12 @@ async function boot() {
       if (d === 'signin') { location.replace('/signin'); return; }
       D = d;
     } catch {
-      const c = store.get('ws_cache'); if (!c) { $('#app').innerHTML = '<p class="boot-err">Can’t reach the workshop site. Check your connection and reload.</p>'; return; }
+      const c = store.get('ws_cache'); if (!c) { $('#app').innerHTML = '<p class="boot-err">Can’t reach the site. Check your connection and reload.</p>'; return; }
       D = c.data; lastFetch = c.at; offline = true;
     }
   }
-  shell(); render(); maybeNag();
+  FROZEN = parseT(qs.get('t') || CFG.t);
+  shell(); render();
   setInterval(() => { if (!FROZEN && document.visibilityState === 'visible' && ['now', 'schedule'].includes(lastView) && !$('#sheet').open) draw(lastView, route().arg); }, 30000);
   if (!DEMO_MODE) {
     setInterval(poll, 60000);
@@ -791,7 +745,6 @@ async function poll() {
       const d = await loadLive(); if (d === 'signin') return;
       const hadAnn = (D.announcements || []).length, oldSched = JSON.stringify([D.sessions, D.me && D.me.ones, D.me && D.me.room]);
       D = d; if (!$('#sheet').open) render(); else statusLine();
-      maybeNag();
       if ((d.announcements || []).length > hadAnn) toast('New announcement');
       else if (JSON.stringify([d.sessions, d.me && d.me.ones, d.me && d.me.room]) !== oldSched) toast('The schedule changed');
     } else statusLine();

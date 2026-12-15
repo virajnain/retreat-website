@@ -1,118 +1,84 @@
-# Workshop portal
+# Retreat portal
 
-The portal we built for the AIST × MAIA workshop weekends at Essex Woods in Fall 2026: three weekends, about 45 people
-each, used on phones at a house with patchy signal. One Cloudflare Worker with a Durable Object (`src/hub.js`) and a
-plain static app (`public/`). No build step and no dependencies.
+A website for a weekend retreat, made for phones at a venue with patchy signal. Attendees see what's on now, the
+schedule, their 1:1s, their room, who's coming, and the practical details. Organizers get one page to run the weekend
+from: schedule, 1:1 pairings, rooms, announcements and settings.
 
-This is a copy of our code with our Airtable ids, links and people taken out. It runs as a demo out of the box. To run
-it for your own event you will need to change the parts listed under "Making it yours".
+It's a template, adapted from the portal AIST and MAIA built for their Fall 2026 workshop weekends. Each group runs its
+own copy for free on Cloudflare, and attendee data comes from a Google Sheet (usually your registration form's responses).
 
-## Try it
+**To set up your own copy, follow [SETUP.md](SETUP.md).** It takes about an hour the first time, and you need no
+coding experience beyond copying commands into a terminal.
+
+## Try it first
+
+You need [Node.js](https://nodejs.org) 22.15 or newer.
 
 ```
-node tools/localdev.mjs 8807
+node tools/localdev.mjs
 ```
 
-Open http://localhost:8807. This runs the real Worker in Node with an in-memory hub and the invented people from
-`public/demo.js` on every weekend, so the whole organizer page works and a restart starts over. Attendees sign in with a
-demo name ("Grace Hopper"). The organizer page is `/admin`, passcode `dev-pass`.
+Open http://localhost:8807 and sign in as "Grace Hopper", an invented attendee. The organizer page is
+http://localhost:8807/admin, passcode `dev-pass`. Everyone in the demo is invented, and nothing is saved: restarting
+starts over.
 
-`python3 tools/devserver.py` serves `public/` alone with no caching; `/?demo=1&t=2026-11-14T11:20` shows the demo
-weekend with the clock frozen.
+## What attendees get
 
-## What it does
+- **Now:** what's happening and what's next, their next 1:1, announcements, and a countdown before the weekend starts.
+- **Schedule:** a calendar with each session as tall as it is long, parallel talks side by side, and a red line at the
+  current time. All three days on a laptop, one day at a time on a phone.
+- **Small groups:** each round's topics, with a button to pick one.
+- **1:1s:** who they're meeting each round and where. From anyone's profile they can request a 1:1 with them, until
+  30 minutes before each round. Only organizers see requests.
+- **People:** names, faces, affiliations and profiles, with search, filters by school, and a quiz for learning names.
+- **Info:** getting there, their room and roommates, a packing list to tick off, community health contacts with an
+  anonymous note box, house notes and Wi-Fi, and links for after the weekend.
+- A calendar subscription, and an offline copy for when there's no signal.
+- **Feedback** at `/feedback`: rate each session from the live schedule, plus a few questions. Anonymous unless they type a name.
 
-- **Attendees**: what's on now and next, the whole schedule (a calendar: hour ruler, blocks as tall as the session is long, parallel talks side by side, three days on one time scale on a laptop and one day at a time on a phone, a red now-line), their 1:1s, small-group topics, room and roommates,
-  bus stop and times, names and faces with search (and a names quiz), packing list, community health contacts with
-  an anonymous note box, a calendar subscription, and an offline copy for when there's no signal at the house.
-- **Organizers** (`/admin`): readiness checklist, schedule editor, 1:1s, rooms, people (role, hide, community
-  health, on-site contacts), announcements, bus check-in, settings, anonymous notes, change log, projector board link.
-- **1:1s** is a grid of everyone against each round. "Pair everyone" fills every round at once (schools mixed, speakers
-  with students, no pair twice, no roommates or two organizers, locked pairs and rounds that have happened left alone).
-  Click a cell to pick someone's partner from a ranked list; whoever that leaves without a partner is re-paired and the
-  message says who moved. Away/back, lock, meeting spot and "copy the list" are in the same picker. It's all a draft
-  until Save (kept in localStorage, with Undo); when another organizer saves, rounds you haven't touched take their
-  version and rounds you have are flagged.
-  An open tab redraws itself when someone else changes the weekend, unless you're mid-edit (then it says so).
-- **1:1 requests**: attendees ask to meet up to 3 people from a person's page, until 30 minutes before each round.
-  Only organizers see them. Pairing puts them first, and the 10-minute cron moves in any that arrive after pairings are
-  saved, once per round at its cutoff (locked pairs stay; the old partners pair up; the change log shows what moved).
-- **Bus point people** get a secret link per stop from the Bus check-in tab (`/bus`): that stop's check-in only, no
-  passcode, phone numbers for that stop's riders only. Links stop working after the weekend; the change log shows their taps.
-- **Feedback (`/feedback`):** session list comes from the live schedule. Responses wait in the Hub until Airtable has them
-  (Fall Feedback Responses and Fall Feedback Session Ratings); nothing identifies the sender unless they type a name.
-- **Undo:** every edit keeps what it replaced, so the Changes tab and Ace can go back to any of the last 80 changes per
-  weekend. Check-ins, topic picks and 1:1 requests stay.
-- **Ace**, our Slack bot, edits the same data from a Slack channel through the API below. It can also start a code
-  change: a coding agent makes it, it goes to a preview copy with invented people, and an approver merges it from
-  Slack. The three workflows and the setup script for that are in `docs/ci/` (move them to `.github/workflows/` to use them).
+## What organizers get (`/admin`)
 
+- **Readiness:** a checklist of what's not set up yet, each line linking to where you fix it.
+- **Schedule:** add, move, cancel and delete sessions; shift the rest of a day; draft or published.
+- **1:1s:** a grid of everyone against each round. "Pair everyone" fills every round at once (schools mixed, speakers
+  with students, nobody meeting twice, no roommates, requests first). Click any cell to change a partner; whoever that
+  leaves alone is re-paired. Nothing reaches attendees until you save and publish. Requests that come in after you save
+  are moved in automatically at each round's cutoff.
+- **Rooms, People, Announce, Settings, Notes** (the anonymous box), **Feedback** (download every response) and
+  **Changes** (every edit, with undo back to any point).
 
-## How people get in
+## How it works
 
-| Who | How |
+One [Cloudflare Worker](https://developers.cloudflare.com/workers/) serves the site, with one Durable Object (a small
+database) holding everything organizers edit. Every 10 minutes it reads your Google Sheet, sends new feedback to it, and
+moves late 1:1 requests into the pairings. There is no build step and nothing to install besides Node.
+
+Cloudflare's free plan covers a retreat many times over, and the Google Sheets API is free. See SETUP.md for the details.
+
+| File | What it is |
 |---|---|
-| Attendees and speakers | `/signin`: type your full name. It matches any spelling we have (roster, speaker list, registration form), ignores accents, case and hyphens, and accepts a nickname that starts the real first name ("Matt" for "Matthew") when the surname matches. Two people with the same name get asked which one they are. |
-| Organizers | `/admin` with the organizer passcode. Organizers can open anyone's page (`/?w=W2&as=<id>`, or click a name on People). |
-| The TV at the house | Admin → "Copy TV link" copies a short `http://…/tv/<code>` link that works for all three weekends, made for the TV's 2015 browser (`src/tv.js`). `/board?w=…&key=…` is the same board for modern browsers. |
-| Calendar apps | Each person's page has a subscribe link (`/api/ics?k=<id>.<sig>`), signed so it works without a cookie. |
+| `src/config.js` | **The file you edit:** event name, dates, time zone, your sheet and its column headings |
+| `src/seed.js` | The starting schedule and settings (organizers change both on the organizer page) |
+| `src/sync.js` | Reads the sheet into a list of people |
+| `src/google.js` | Signs in to Google as your service account; reads the sheet, writes feedback, fetches photos |
+| `src/index.js` | The Worker: sign-in, pages and the API |
+| `src/hub.js`, `src/ops.js` | The Durable Object, and every change organizers can make |
+| `public/` | The pages: `app.js` (attendees), `admin.js` (organizers), `feedback.js` |
+| `public/img/hero*.webp` | The header picture. Make your own with `tools/make_background.py` |
+| `tools/check_sheet.mjs` | Checks your sheet and prints who would be on the list, before you deploy |
 
+## Who can see what
 
-Read this before you put real people's details behind it: anyone who knows an attendee's full name can sign in as them.
-That was a choice we made for a small event where everyone already had the list. If yours is different, put a shared
-passcode in front of `/signin`.
+- Attendees sign in by typing their full name. **Set `EVENT_PASSCODE`** (SETUP.md, step 5) so a name alone isn't
+  enough; without it, anyone who knows an attendee's full name can sign in as them.
+- Phone numbers are shown only to organizers, except for the people you tick as on-site or community health contacts.
+- Dietary needs are shown only to organizers and the person themselves.
+- The site reads only the columns you list in `src/config.js`, so other answers on your form (health questions, for
+  example) are never copied.
 
-## Where the data comes from
+## Thanks
 
-- **Edited in the portal** (Durable Object `Hub`, `src/hub.js`): schedule, 1:1 pairs, small-group topics and picks,
-  announcements, settings (Wi-Fi, bus times, links, community health, packing list), per-person overrides (room, role,
-  hidden, phone), bus check-ins, anonymous notes, and a change log. Every edit is a list of ops (`src/ops.js`) applied
-  all-or-nothing; the admin page and Ace send the same ops.
-- **Synced from Airtable every 10 minutes** (`src/sync.js`): the roster, confirmed speakers, and each weekend's
-  registration form (photo, pronouns, the public profile answers, bus choice, room, dietary needs, lodging
-  preferences). Health answers are never copied.
-- Photos are proxied through `/photo/<attachment id>` (Airtable URLs expire) and cached at the edge.
-
-## Making it yours
-
-- `src/seed.js`: the weekends and their dates, the starting schedule, venue, bus stops, packing list, nearest hospital,
-  and the Airtable record and table ids for each weekend.
-- `src/sync.js`: this reads our Airtable tables and our registration form's questions by name ("Roster (participants &
-  organizers)", "Please upload a photo", and so on). Yours will differ. The job of the file is to return a list of people
-  per weekend, so you can replace it with any source that does that.
-- `src/feedback.js` and `public/feedback.js`: the feedback form's questions and the two Airtable tables it writes to.
-- `wrangler.toml`: base ids and `PUBLIC_URL`.
-- The name "AIST/MAIA Workshop" and the address `workshop.aist.now` are written into the pages (`public/*.html`,
-  `public/app.js`, `public/board.html`, `src/index.js`, `src/tv.js`, `src/ics.js`, `public/manifest.webmanifest`).
-- The picture of the house is our venue. `tools/gen_lodge.py` made it with an image model from venue photos that are not
-  in this repository; `tools/process_art.py` turns a raw picture into `public/img/lodge.webp` and `lodge-wide.webp`.
-
-## Deploy
-
-```
-npx wrangler deploy
-```
-
-Secrets (`npx wrangler secret put NAME`): `AIRTABLE_API_KEY`, `COOKIE_SECRET`, `ADMIN_PASSCODE`, `ACE_KEY`.
-Rotating `COOKIE_SECRET` signs everyone out and changes the calendar links.
-`html_handling = "none"` in `[assets]` matters: without it Workers Assets redirects `/admin.html` to `/admin` and the Worker loops.
-
-`npx wrangler deploy --env preview` deploys a second copy with invented people and no Airtable.
-
-## API for Ace
-
-`Authorization: Bearer $ACE_KEY`. `GET /api/ace/workshops`, `GET /api/ace/schedule?w=W1`, `GET /api/ace/people?w=W1&q=name`,
-`GET /api/ace/ones?w=W1`, `POST /api/ace/apply {w, ops, actor}`. A name in an op must match exactly one person on that
-weekend's list, or the edit fails and the error lists the candidates with their ids (speakers and topic hosts may also be
-guests typed by name). Every op checks its values (times, links, people, session ids) before anything is saved.
-Op reference: `src/ops.js`.
-
-
-## Other tools
-
-- `node tools/sync_test.mjs out.json` runs the Airtable sync from Node against your base with a fake hub.
-- `node tools/shots.mjs <dir> "name|url|width[|height[|js]]" …` takes headless Chrome screenshots (the optional js runs
-  first, e.g. a click); set `COOKIES="ws_s=…"` (from a curl sign-in) and `COOKIE_URL` for signed-in pages.
+To the AIST and MAIA organizers, who built the original portal and shared it so other groups could use it.
 
 ## License
 

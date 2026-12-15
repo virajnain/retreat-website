@@ -4,3 +4,9 @@ node_modules/
 .secrets
 art/raw/
 .DS_Store
+
+# Google service account keys: never commit these
+*service-account*.json
+*-key.json
+key.json
+__pycache__/

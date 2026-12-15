@@ -1,4 +1,4 @@
-// How 1:1 pairs get made. The organizers' page and the server (Ace's "pair everyone") both use this, so they can't drift apart.
+// How 1:1 pairs get made. The organizers' page and the server (the 1:1 request cron) both use this, so they can't drift apart.
 export const pairKey = (x, y) => x < y ? x + '|' + y : y + '|' + x;
 const members = g => [g.a, g.b, g.c].filter(Boolean);
 

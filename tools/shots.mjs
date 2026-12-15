@@ -2,7 +2,7 @@
 // Headless Chrome screenshots (2x) of the portal for side-by-side review. Full page unless height is given.
 import { spawn } from "node:child_process"; import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs"; import { tmpdir } from "node:os"; import { join } from "node:path";
 const [out, ...specs] = process.argv.slice(2); mkdirSync(out, { recursive: true });
-const CH = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", port = 9700 + Math.floor(Math.random() * 200);
+const CH = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", port = 9700 + Math.floor(Math.random() * 200);
 const chrome = spawn(CH, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "ws-"))}`, "--hide-scrollbars", "--disable-gpu", "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); let wsUrl;
 for (let i = 0; i < 80 && !wsUrl; i++) { try { wsUrl = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((x) => x.type === "page")?.webSocketDebuggerUrl; } catch {} if (!wsUrl) await sleep(150); }

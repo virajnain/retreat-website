@@ -50,3 +50,14 @@ export const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const uid = (p = '') => p + crypto.getRandomValues(new Uint32Array(2)).reduce((s, n) => s + n.toString(36), '').slice(0, 10);
 export const clean = (s, max = 2000) => String(s ?? '').replace(/\u0000/g, '').trim().slice(0, max);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Minutes east of UTC in a time zone on a date, and a wall-clock time there as epoch ms (so daylight saving is handled).
+export function tzOffMin(date, tz) {
+  const d = new Date(date + 'T12:00:00Z');
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+    .formatToParts(d).map(x => [x.type, x.value]));
+  return (Date.UTC(+p.year, p.month - 1, +p.day, +p.hour, +p.minute) - d.getTime()) / 60000;
+}
+export const zoned = (date, hhmm, tz) => { const [y, mo, d] = date.split('-').map(Number), [h, m] = hhmm.split(':').map(Number); return Date.UTC(y, mo - 1, d, h, m) - tzOffMin(date, tz) * 60000; };
+// Today's date (YYYY-MM-DD) where the event is.
+export const todayIn = (tz, ms = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(ms));

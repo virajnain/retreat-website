@@ -1,14 +1,12 @@
-// One Durable Object holds everything organizers edit, so Ace and the admin page never overwrite each
-// other: per-workshop state (w:W1), the people snapshot synced from Airtable (p:W1), a change log, and a
+// One Durable Object holds everything organizers edit, so two organizers never overwrite each other:
+// per-weekend state (w:W1), the people snapshot synced from the Google Sheet (p:W1), a change log, and a
 // version counter that every attendee's page polls.
 import { DurableObject } from 'cloudflare:workers';
-import { seedWorkshop, workshopMeta, WIDS, CAREER_NAG_SEED } from './seed.js';
+import { seedWorkshop, workshopMeta, WIDS } from './seed.js';
 import { applyOps, canOne, roundCutoff, roundStart } from './ops.js';
-import { demoPeople } from './demo-people.js';
 
 const HISTORY = 80;                 // undoable changes kept per weekend
-const FILE_CHUNK = 1024 * 1024;
-const ATTENDEE_KEYS = new Set(['checkin', 'sgdPicks', 'oneReqs', 'onesHonored', 'careerDocs']);
+const ATTENDEE_KEYS = new Set(['sgdPicks', 'oneReqs', 'onesHonored']);
 
 export class Hub extends DurableObject {
   async version() { return (await this.ctx.storage.get('v')) || 1; }
@@ -18,22 +16,7 @@ export class Hub extends DurableObject {
     if (!WIDS.includes(w)) throw new Error('unknown workshop ' + w);
     let st = await this.ctx.storage.get('w:' + w);
     if (!st) { st = seedWorkshop(w); await this.ctx.storage.put('w:' + w, st); }
-    return this.seedCareerNag(w, st);
-  }
-  // One time per weekend: the career doc reminder list from CAREER_NAG_SEED, as a logged (and undoable) settings.set.
-  // Waits for the first Airtable sync, skips anyone not on the weekend's list, and never runs again after that,
-  // even if an undo or reset later removes the setting.
-  async seedCareerNag(w, st) {
-    const seed = CAREER_NAG_SEED[w], flag = 'seeded:careerNag:' + w;
-    if (!seed || 'careerNag' in (st.settings || {}) || await this.ctx.storage.get(flag)) return st;
-    const { people } = await this.people(w); if (!people.length) return st;
-    const known = new Set(people.map(p => p.id)), ids = seed.filter(id => known.has(id));
-    await this.ctx.storage.put(flag, true);
-    if (!ids.length) return st;   // e.g. the preview copy's invented people: nothing to remind, nothing to log
-    const next = structuredClone(st), changes = applyOps(next, [{ op: 'settings.set', path: 'careerNag', value: ids }], people);
-    if (ids.length < seed.length) changes.push(`${seed.length - ids.length} of the listed people aren’t on this weekend’s list, so they were left off`);
-    await this.commit(w, st, next, 'Career doc reminder setup', changes.map(c => c === 'Set careerNag' ? `Turned on the career doc reminder for ${ids.length} people` : c));
-    return next;
+    return st;
   }
   async people(w) { return (await this.ctx.storage.get('p:' + w)) || { people: [], at: 0 }; }
 
@@ -51,7 +34,7 @@ export class Hub extends DurableObject {
     return this.commit(w, before, st, actor, changes);
   }
 
-  // Saves a workshop and remembers what it replaced, so any edit from the admin page or Ace can be undone.
+  // Saves a workshop and remembers what it replaced, so any edit from the organizer page can be undone.
   async commit(w, before, st, actor, changes) {
     await this.ctx.storage.put('w:' + w, st);
     const v = await this.bump();
@@ -68,8 +51,8 @@ export class Hub extends DurableObject {
     return { v, changes };
   }
 
-  // Puts a workshop back to just before change `id`, undoing that change and everything after it. Check-ins, topic picks
-  // and 1:1 requests belong to attendees, so they stay. The undo is itself logged and can be undone.
+  // Puts a workshop back to just before change `id`, undoing that change and everything after it. Topic picks and 1:1
+  // requests belong to attendees, so they stay. The undo is itself logged and can be undone.
   async undo(w, id, actor = 'someone') {
     const idx = (await this.ctx.storage.get('hidx:' + w)) || [];
     if (!idx.includes(id)) throw new Error('That change is too old to undo, or it’s from another weekend.');
@@ -80,21 +63,6 @@ export class Hub extends DurableObject {
     }
     const what = (((await this.ctx.storage.get('log')) || []).find(l => l.id === id) || { changes: [] }).changes[0] || 'a change';
     return this.commit(w, before, st, actor, [`Undid “${what.slice(0, 80)}” and everything after it`]);
-  }
-  async history(w, n = 40) { return ((await this.ctx.storage.get('log')) || []).filter(l => l.w === w && l.id).slice(0, n); }
-
-  // Images people send Ace. Stored in chunks because one stored value is capped; served only to signed-in people.
-  async putFile(bytes, type, name) {
-    const id = crypto.randomUUID().replace(/-/g, ''), u8 = new Uint8Array(bytes), n = Math.ceil(u8.length / FILE_CHUNK);
-    for (let i = 0; i < n; i++) await this.ctx.storage.put(`file:${id}:${i}`, u8.slice(i * FILE_CHUNK, (i + 1) * FILE_CHUNK));
-    await this.ctx.storage.put('file:' + id, { type, name, n, size: u8.length, at: Date.now() });
-    return id;
-  }
-  async getFile(id) {
-    const meta = await this.ctx.storage.get('file:' + id); if (!meta) return null;
-    const out = new Uint8Array(meta.size); let at = 0;
-    for (let i = 0; i < meta.n; i++) { const c = await this.ctx.storage.get(`file:${id}:${i}`); out.set(c, at); at += c.length; }
-    return { type: meta.type, bytes: out };
   }
 
   // An attendee choosing a small-group topic: saved and versioned, but kept out of the organizers' change log.
@@ -118,14 +86,6 @@ export class Hub extends DurableObject {
     return { v: await this.bump(), reqs: (st.oneReqs || {})[person] || [] };
   }
 
-  // An attendee's own career doc link. Like pick(), it stays out of the organizers' change log.
-  async setCareerDoc(w, person, url) {
-    const st = structuredClone(await this.workshop(w));
-    applyOps(st, [{ op: 'careerdoc.set', person, url }], (await this.people(w)).people);
-    await this.ctx.storage.put('w:' + w, st);
-    return { v: await this.bump() };
-  }
-
   // Every 10 minutes: any round past its request cutoff but not started takes its requests, once.
   async honorDue(now = Date.now()) {
     const out = [];
@@ -139,15 +99,12 @@ export class Hub extends DurableObject {
 
   async putPeople(w, people, meta = {}) {
     const old = await this.people(w);
-    // Airtable re-signs attachment URLs on every read, so compare without them or every sync looks like a change.
-    const stable = list => JSON.stringify(list.map(p => ({ ...p, _photo: p._photo ? p._photo.id : null })));
-    const same = stable(old.people) === stable(people);
+    const same = JSON.stringify(old.people) === JSON.stringify(people);
     await this.ctx.storage.put('p:' + w, { people, at: Date.now(), meta });
     return same ? { v: await this.version(), changed: false } : { v: await this.bump(), changed: true };
   }
 
   // Sign-in throttle: more than 30 wrong passcodes in 10 minutes locks that door for everyone for 10 minutes.
-  // Personal links keep working, so a lockout only slows the fallback path.
   async tooMany(kind) {
     const now = Date.now(), list = ((await this.ctx.storage.get('fail:' + kind)) || []).filter(t => now - t < 600000);
     return list.length >= 30;
@@ -157,12 +114,8 @@ export class Hub extends DurableObject {
     list.push(now); await this.ctx.storage.put('fail:' + kind, list.slice(-60));
   }
 
-  // A change made somewhere else (Airtable), recorded so the Changes tab and Ace's history show it.
-  async note(w, actor, changes) {
-    const log = (await this.ctx.storage.get('log')) || [];
-    log.unshift({ at: Date.now(), w, actor, changes });
-    await this.ctx.storage.put('log', log.slice(0, 400));
-  }
+  async syncError() { return (await this.ctx.storage.get('syncError')) || ''; }
+  async setSyncError(msg) { await this.ctx.storage.put('syncError', msg ? { msg, at: Date.now() } : ''); }
   async log(n = 100) { return ((await this.ctx.storage.get('log')) || []).slice(0, n); }
 
   async report(entry) {
@@ -178,21 +131,13 @@ export class Hub extends DurableObject {
     await this.ctx.storage.put('reports', list); return true;
   }
 
-  // Feedback waits here until Airtable has it, so a bad connection or an Airtable outage never loses a response.
+  // Feedback is kept here for the organizers' download, and marked once it is in the Google Sheet.
   async queueFeedback(entry) {
     const q = (await this.ctx.storage.get('fbq')) || [];
     q.push(entry); await this.ctx.storage.put('fbq', q);
   }
   async pendingFeedback() { return (await this.ctx.storage.get('fbq')) || []; }
   async markFeedback(id, fields) { await this.ctx.storage.put('fbq', ((await this.ctx.storage.get('fbq')) || []).map(x => x.id === id ? { ...x, ...fields } : x)); }
-  async clearFeedback(id) { await this.ctx.storage.put('fbq', ((await this.ctx.storage.get('fbq')) || []).filter(x => x.id !== id)); }
-
-  // The preview copy runs on invented people, so a code change can be tried without touching real attendees.
-  async seedPreview() {
-    if ((await this.people('W1')).people.length) return;
-    const people = demoPeople();
-    for (const w of WIDS) await this.putPeople(w, people, { roster: people.length, registered: people.length });
-  }
 
   // Organizer escape hatch: put a workshop back to the seed (keeps people, log and reports).
   async reset(w) { await this.ctx.storage.put('w:' + w, seedWorkshop(w)); return this.bump(); }

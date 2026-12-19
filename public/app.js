@@ -145,7 +145,14 @@ function face(p, size = 'm') {
   return `<span class="face ${size}" aria-hidden="true"><b>${esc(initials(p.name))}</b>${p.photo ? `<img src="${esc(p.photo)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : ''}</span>`;
 }
 const roleLabel = p => p.role === 'speaker' ? 'Speaker' : p.role === 'organizer' ? (p.ch ? 'Organizer, community health' : 'Organizer') : '';
-const linkify = t => esc(t).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u.replace(/^https?:\/\//, '')}</a>`);
+// Links and email addresses, including links typed without https:// ("www.linkedin.com/in/…", "goveronica.com"). A full stop or comma at
+// the end stays outside the link.
+const linkify = t => esc(t).replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\bhttps?:\/\/[^\s<]+|(?<![@\w.\/-])(?:www\.)?[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|edu|me|co|dev|ai|app|xyz|info|blog|page|site|uk|ca)\b(?:\/[^\s<]*)?/gi, m => {
+  const u = m.replace(/[.,;:)]+$/, ''), rest = m.slice(u.length);
+  if (/^[^/]*@/.test(u)) return `<a href="mailto:${u}">${u}</a>${rest}`;
+  const href = /^https?:/i.test(u) ? u : 'https://' + u;
+  return `<a href="${href}" target="_blank" rel="noopener">${u.replace(/^https?:\/\//i, '')}</a>${rest}`;
+});
 // Session descriptions: links, **bold**, and line breaks (kept by white-space: pre-line on .sheet-text).
 const richText = t => linkify(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
 
@@ -503,6 +510,7 @@ function openPerson(id) {
       ${p.ask ? `<dt>Ask me about</dt><dd>${esc(p.ask)}</dd>` : ''}
       ${p.help ? `<dt>How I can help</dt><dd>${esc(p.help)}</dd>` : ''}
       ${p.needs ? `<dt>How you can help me</dt><dd>${esc(p.needs)}</dd>` : ''}
+      ${(p.more || []).map(x => `<dt>${esc(x.label)}</dt><dd>${linkify(x.text)}</dd>`).join('')}
       ${p.contact ? `<dt>Reach me</dt><dd>${linkify(p.contact)}</dd>` : ''}
       ${p.phone ? `<dt>Phone</dt><dd><a href="tel:${esc(p.phone.replace(/[^\d+]/g, ''))}">${esc(p.phone)}</a></dd>` : ''}
     </dl>
@@ -524,8 +532,11 @@ function peopleList() {
 // The group someone counts as for the school filters: their affiliation without the year or degree (src/ops.js has the same rule).
 const schoolOf = org => String(org || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z\s]/g, ' ')
   .replace(/\b(freshman|sophomore|junior|senior|first year|second year|third year|fourth year|undergrad\w*|grad\w* student|phd|masters?|student|alum\w*|class of)\b/g, '').replace(/\s+/g, ' ').trim();
-// "mit" → "MIT", "lakeside university" → "Lakeside University"
-const schoolLabel = k => k.length <= 4 ? k.toUpperCase() : k.replace(/\b\w/g, c => c.toUpperCase());
+// A school's chip label: the way most people typed it ("UChicago", "WashU"), shortest first if it's a tie.
+const schoolLabel = k => {
+  const n = {}; D.people.filter(p => schoolOf(p.org) === k).forEach(p => { const o = p.org.trim(); n[o] = (n[o] || 0) + 1; });
+  return Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0][0];
+};
 function viewPeople() {
   // A chip for each school with at least three participants, biggest first, so the filters fit whoever is coming.
   const n = {}; D.people.filter(p => p.role === 'participant').forEach(p => { const k = schoolOf(p.org); if (k) n[k] = (n[k] || 0) + 1; });

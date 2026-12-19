@@ -59,13 +59,18 @@ The site reads attendees from a Google Sheet. The easiest sheet is the one a Goo
 2. In the form, open **Responses → Link to Sheets → Create a new spreadsheet**. That sheet is the one the site reads. Its
    first tab is called **Form Responses 1**.
 
+   **Two forms?** If, say, students and speakers fill in different forms, that's fine: each form gets its own sheet,
+   and you list both in step 4, each with the role everyone on it has. You can also point the site at another tab, such
+   as a cleaned-up copy of the responses with only the people who are coming.
+
 3. Optional: **a roster tab.** If you accept people first and want only accepted people to get in, add a tab to the same
    sheet called `Roster` with columns `Name`, `Email`, `Role` and `Affiliation`. Then only people on the roster are on
    the site, and their registration answers fill in their profile. Without a roster, everyone who registers is in.
 
 **About photos.** A File upload question saves photos to your Google Drive, in a folder named after the form
-("... (File responses)"). People need to be signed in to Google to upload, and iPhone photos sometimes arrive as HEIC,
-which only Safari shows. Asking people to upload a JPG or PNG avoids that.
+("... (File responses)"). People need to be signed in to Google to upload. The site doesn't show the uploads
+themselves, which are often several MB each: it asks Drive for a small version of each one (about 480 pixels, a few
+dozen KB), which loads quickly on venue Wi-Fi and turns iPhone HEIC photos into JPEGs every browser can show.
 
 ## 3. Give the site a Google "robot account"
 
@@ -84,8 +89,9 @@ about 10 minutes, and nothing in this step costs money or needs a credit card.
    `retreat-portal@your-project.iam.gserviceaccount.com`.
 6. Share with that email, the same way you'd share with a person:
    - **The sheet:** Share → paste the email → **Editor** (Editor lets it add feedback; Viewer works if you don't want
-     feedback in the sheet).
-   - **The photos folder** in Google Drive ("... (File responses)"): Share → the email → **Viewer**.
+     feedback in the sheet). With two forms, share both sheets.
+   - **The photos folder** in Google Drive ("... (File responses)"): Share → the email → **Viewer**. With two forms,
+     share both folders.
 
 *If your university's Google account won't let you do this* (some schools block service account keys, or sharing
 with addresses outside the school), do steps 1–6 with a personal Gmail account, and make the form and sheet from that
@@ -96,11 +102,16 @@ account too.
 Open `src/config.js` in any text editor and fill it in:
 
 - **EVENT:** your retreat's name, the short name for phone home screens, and the time zone it happens in.
-- **WEEKENDS:** the Friday, Saturday and Sunday dates, and the name of the tab with registrations (`Form Responses 1`
-  unless you renamed it). If you made a roster tab, put its name in `rosterTab`.
+- **WEEKENDS:** the Friday, Saturday and Sunday dates. If you made a roster tab, put its name in `rosterTab`.
 - **SHEET.id:** from your sheet's address, `docs.google.com/spreadsheets/d/`**`this-long-part`**`/edit`.
-- **SHEET.registration:** the start of each column heading in your sheet. If your form says "What's your full name?",
-  put `What's your full name`. Leave `''` for questions your form doesn't ask.
+- **FORMS:** one entry per registration form.
+  - `tab`: the tab with its responses (`Form Responses 1` unless you renamed it).
+  - `sheet`: only if this form's responses are in a different sheet from SHEET.id; put that sheet's id here.
+  - `role`: `'speaker'` if everyone on this form is a speaker (or `'organizer'`); leave `''` for participants, or to
+    use the form's own role question.
+  - `columns`: the start of each column heading. If your form says "What's your full name? (This is a public
+    answer)", put `What's your full name`. Leave `''` for questions your form doesn't ask.
+  - `extra`: any other questions to show on profiles, like `{ 'A key uncertainty of mine': 'One of my most important' }`.
 
 Then check that the site can read the sheet:
 
@@ -202,8 +213,8 @@ Cloudflare dashboard open **Workers & Pages → your worker → Settings → Dom
   minutes, and **Feedback → Download** has all of them at any time.
 
 **The next retreat:** change the dates in `src/config.js` and deploy. To start the schedule and pairings over, use
-**Settings → Start this weekend over**. Or, to keep the old weekend, add a `W2` entry to `WEEKENDS` with its own
-registration tab, and the organizer page gets a switch between weekends.
+**Settings → Start this weekend over**. Or, to keep the old weekend, add a `W2` entry to `WEEKENDS`, give its forms
+`weekend: 'W2'`, and the organizer page gets a switch between weekends.
 
 ## Costs
 
@@ -223,7 +234,8 @@ registration tab, and the organizer page gets a switch between weekends.
 | "The sheet has no tab called …" | The tab name in `src/config.js` must match the tab at the bottom of the sheet exactly. |
 | People are missing | Run `node tools/check_sheet.mjs your-key.json`. Is the name column right? Did they answer "No" to attending? With a roster, are they on it? |
 | Someone can't sign in | They type their name as it appears on the People tab. A nickname works if it starts their first name ("Matt" for "Matthew") and the surname matches. Check the event passcode too. |
-| Photos don't show | Share the form's "(File responses)" folder with the service account email, and turn on the Google Drive API (step 3.2). HEIC photos show only in Safari. |
+| Photos don't show | Share the form's "(File responses)" folder with the service account email, and turn on the Google Drive API (step 3.2). Someone without a photo shows their initials. |
+| Someone's profile shows an old or odd answer | If a person sends a form twice with the same email, their latest submission is used. Delete the row you don't want in the sheet; the site catches up within 10 minutes (or click **Sync now**). |
 | "GOOGLE_SERVICE_ACCOUNT is not set" | Run the first command in step 5.4 again, pointing at the key file. |
 | Organizers can't sign in | The passcode is the `ADMIN_PASSCODE` secret; set it again with `npx wrangler secret put ADMIN_PASSCODE`. |
 | You want to see the site's logs | `npx wrangler tail` streams them while you use the site. |

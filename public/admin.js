@@ -106,7 +106,7 @@ function ready() {
   const photos = ppl.filter(p => p.photo).length, bus = ppl.filter(p => over(p.id).bus || p._bus).length, stops = ((s.bus || {}).stops || []).length;
   const up = A.data.setup || {}, err = up.lastSyncError;
   const rows = [
-    [up.sheet && up.google && !err, 'Google Sheet connected', !up.google ? 'The GOOGLE_SERVICE_ACCOUNT secret isn’t set (SETUP.md, step 3)' : !up.sheet ? 'SHEET.id in src/config.js is empty (SETUP.md, step 4)'
+    [up.sheet && up.google && !err, 'Google Sheet connected', !up.google ? 'The GOOGLE_SERVICE_ACCOUNT secret isn’t set (SETUP.md, step 3)' : !up.sheet ? 'No sheet is set in src/config.js (SETUP.md, step 4)'
       : err ? `The last sync failed: ${err.msg}` : `Reading the sheet as ${up.serviceEmail}. Last synced ${A.data.synced ? new Date(A.data.synced).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'not yet'}`, 'people'],
     [up.eventPasscode, 'Sign-in passcode', up.eventPasscode ? 'Attendees need the passcode as well as their name' : 'Off: anyone who knows an attendee’s full name can sign in as them. Set EVENT_PASSCODE (SETUP.md) unless that’s fine for your event', 'ready'],
     [!!((s.venue || {}).address), 'Venue address', (s.venue || {}).address || 'Not set', 'settings'],

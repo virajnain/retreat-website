@@ -31,6 +31,7 @@ starts over.
 - **1:1s:** who they're meeting each round and where. From anyone's profile they can request a 1:1 with them, until
   30 minutes before each round. Only organizers see requests.
 - **People:** names, faces, affiliations and profiles, with search, filters by school, and a quiz for learning names.
+  Photos are small versions made by Google Drive, so a page of 60 faces loads about 2 MB instead of 100.
 - **Info:** getting there, their room and roommates, a packing list to tick off, community health contacts with an
   anonymous note box, house notes and Wi-Fi, and links for after the weekend.
 - A calendar subscription, and an offline copy for when there's no signal.
@@ -57,7 +58,7 @@ Cloudflare's free plan covers a retreat many times over, and the Google Sheets A
 
 | File | What it is |
 |---|---|
-| `src/config.js` | **The file you edit:** event name, dates, time zone, your sheet and its column headings |
+| `src/config.js` | **The file you edit:** event name, dates, time zone, your registration forms and their column headings |
 | `src/seed.js` | The starting schedule and settings (organizers change both on the organizer page) |
 | `src/sync.js` | Reads the sheet into a list of people |
 | `src/google.js` | Signs in to Google as your service account; reads the sheet, writes feedback, fetches photos |

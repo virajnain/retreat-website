@@ -67,5 +67,18 @@ export async function appendRows(env, sheetId, tab, heading, rows) {
 export async function driveFile(env, fileId) {
   return google(env, `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`);
 }
+// A small version of a Drive image, about `size` pixels on its longer side: a few dozen KB instead of a phone photo's
+// several MB, and always a JPEG or PNG, so iPhone HEIC photos show in every browser. Drive makes these itself; for a
+// file that isn't public, the link has to be fetched signed in. Falls back to the original if Drive has no thumbnail.
+export async function driveThumb(env, fileId, size = 480) {
+  try {
+    const meta = await (await google(env, `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=thumbnailLink&supportsAllDrives=true`)).json();
+    if (meta.thumbnailLink) {
+      const r = await fetch(meta.thumbnailLink.replace(/=s\d+$/, '') + `=s${size}`, { headers: { Authorization: 'Bearer ' + await token(env) } });
+      if (r.ok && /^image\//.test(r.headers.get('content-type') || '')) return r;
+    }
+  } catch {}   // no thumbnail to be had: the original will do
+  return driveFile(env, fileId);
+}
 // "https://drive.google.com/open?id=X", ".../file/d/X/view" or a bare id → X
 export const driveId = s => (/[?&]id=([\w-]{20,})/.exec(s) || /\/d\/([\w-]{20,})/.exec(s) || [])[1] || '';

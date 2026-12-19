@@ -5,12 +5,13 @@
 import { Hub } from './hub.js';
 import { syncAll } from './sync.js';
 import { WORKSHOPS, WIDS, workshopMeta } from './seed.js';
-import { EVENT, SHEET } from './config.js';
+import { EVENT, SHEET, FORMS } from './config.js';
+const hasSheet = () => !!(SHEET.id || FORMS.some(f => f.sheet));
 import { json, bad, cookies, setCookie, makeToken, readToken, linkSig, safeEqual, clean, esc, b64url, todayIn } from './util.js';
 import { icsFor } from './ics.js';
 import { canOne } from './ops.js';
 import { cleanFeedback, flushFeedback, feedbackCsv } from './feedback.js';
-import { driveFile, serviceEmail } from './google.js';
+import { driveThumb, serviceEmail } from './google.js';
 export { Hub };
 
 const hubOf = env => env.HUB.get(env.HUB.idFromName('hub'));
@@ -202,14 +203,15 @@ async function bootstrap(req, env, url) {
 async function photo(req, env, url, attId) {
   const me = await viewer(req, env);
   if (!me.pid && !me.admin) return new Response('sign in', { status: 401 });
-  const cache = caches.default, key = new Request('https://photo.cache/' + attId);
+  // Cached at Cloudflare for a week, so Google is asked once per photo, not once per phone.
+  const cache = caches.default, key = new Request('https://photo.cache/v2/' + attId);
   let res = await cache.match(key);
   if (!res) {
     const all = await allPeople(env), w = url.searchParams.get('w');
     const p = (all[w] || WIDS.flatMap(x => all[x])).find(x => x._photo && x._photo.id === attId);
     if (!p) return new Response('not found', { status: 404 });
     let up;
-    try { up = p._photo.kind === 'drive' ? await driveFile(env, p._photo.ref) : await fetch(p._photo.ref); } catch { up = null; }
+    try { up = p._photo.kind === 'drive' ? await driveThumb(env, p._photo.ref) : await fetch(p._photo.ref); } catch { up = null; }
     if (!up || !up.ok || !/^image\//.test(up.headers.get('content-type') || 'image/')) return new Response('photo unavailable', { status: 502 });
     res = new Response(up.body, { headers: { 'content-type': up.headers.get('content-type') || 'image/jpeg', 'cache-control': 'public, max-age=604800' } });
     await cache.put(key, res.clone());
@@ -274,7 +276,7 @@ async function ics(env, url) {
 async function adminState(env, w) {
   const { st, pp, v } = await hubOf(env).read(w);
   return { ok: true, v, w, meta: workshopMeta(w), weekends: WIDS.map(x => ({ id: x, short: workshopMeta(x).short })), st, people: pp.people.map(p => ({ ...p, _photo: undefined, photo: p._photo ? `/photo/${p._photo.id}?w=${w}` : null })),
-    synced: pp.at, syncMeta: pp.meta || {}, setup: { sheet: !!SHEET.id, google: !!serviceEmail(env), serviceEmail: serviceEmail(env), feedbackTab: SHEET.feedbackTab || '',
+    synced: pp.at, syncMeta: pp.meta || {}, setup: { sheet: hasSheet(), google: !!serviceEmail(env), serviceEmail: serviceEmail(env), feedbackTab: SHEET.feedbackTab || '',
       eventPasscode: !!env.EVENT_PASSCODE, lastSyncError: (await hubOf(env).syncError()) || '' } };
 }
 
@@ -352,6 +354,7 @@ async function route(req, env, url, ctx) {
   }
   if (path.startsWith('/photo/')) return photo(req, env, url, path.slice(7));
   if (path === '/event.js') return eventJs();
+  if (path === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n', { headers: { 'content-type': 'text/plain' } });   // keep every page out of search engines
   if (path === '/manifest.webmanifest') return manifest();
   if (path === '/api/pick' && req.method === 'POST') return sameOrigin(req, url) ? pickTopic(req, env) : bad('cross-site request', 403);
   if (path === '/api/one-request' && req.method === 'POST') return sameOrigin(req, url) ? requestOne(req, env) : bad('cross-site request', 403);
@@ -381,7 +384,7 @@ export default {
     }
   },
   async scheduled(event, env, ctx) {
-    if (!SHEET.id) return;   // nothing to sync until the sheet is set up
+    if (!hasSheet()) return;   // nothing to sync until a sheet is set up
     ctx.waitUntil(runSync(env).then(r => r.ok ? console.log('sync', JSON.stringify(r.report)) : console.error('sync failed', r.error)));
     ctx.waitUntil(flushFeedback(env, hubOf(env)).catch(e => console.error('feedback failed', e)));
     ctx.waitUntil(hubOf(env).honorDue().then(r => { if (r.length) console.log('1:1 requests', JSON.stringify(r)); }, e => console.error('1:1 requests failed', e)));
